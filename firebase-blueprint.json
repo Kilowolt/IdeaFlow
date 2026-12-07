@@ -1,0 +1,630 @@
+{
+  "entities": {
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Explicit administrator privilege grant document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the administrator."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Verified email address of the administrator."
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who granted this role."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was granted."
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "TeacherRole": {
+      "title": "TeacherRole",
+      "description": "Explicit teacher privilege grant document keyed by Firebase Auth UID, enabling access to Phản Hồi Giáo Viên (submitted essays only) and Nghiên Cứu Khoa Học.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the teacher."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Verified email address of the teacher."
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who granted teacher access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when teacher access was granted."
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered student or administrator account profile with approval status.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Student or educator full name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Account email address."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "teacher", "admin"],
+          "description": "Account role priority (student, teacher, or admin)."
+        },
+        "adminPermission": {
+          "type": "string",
+          "enum": ["teacher", "student"],
+          "description": "Optional permission scope for admin accounts: 'teacher' grants access to Phản hồi Học sinh & class groups, 'student' hides Phản hồi Học sinh."
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"],
+          "description": "Administrator approval state."
+        },
+        "cohortGroup": {
+          "type": "string",
+          "enum": ["treatment", "control"],
+          "description": "Research cohort assignment."
+        },
+        "rejectionReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional administrator note explaining rejection or hold."
+        },
+        "approvedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "description": "UID of the approving administrator."
+        },
+        "dailyParagraphDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Calendar date (YYYY-MM-DD) for daily student paragraph quota."
+        },
+        "dailyParagraphCount": {
+          "type": "number",
+          "description": "Count of newly written paragraphs recorded on dailyParagraphDate (0-15)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of registration."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account was approved."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "role",
+        "approvalStatus",
+        "cohortGroup",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EssayProject": {
+      "title": "EssayProject",
+      "description": "Student essay project storing ideas, argument map nodes/edges, revisions, Socratic coaching, and educator grading.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the student who owns this essay."
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Student display name."
+        },
+        "studentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Short student code."
+        },
+        "cohortGroup": {
+          "type": "string",
+          "enum": ["treatment", "control"],
+          "description": "Research cohort."
+        },
+        "stanceGroup": {
+          "type": "string",
+          "enum": ["agree", "disagree", "neutral"],
+          "description": "Student's chosen argumentative stance group for this Luận đề (agree = Đồng tình, disagree = Phản đối, neutral = Trung lập)."
+        },
+        "topicTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Essay topic title."
+        },
+        "topicPrompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800,
+          "description": "Social argumentative essay prompt."
+        },
+        "topicCategory": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Topic domain category."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["in_progress", "needs_counterargument", "ready_for_review", "completed"],
+          "description": "Essay learning progress status."
+        },
+        "nodes": {
+          "type": "array",
+          "description": "Bounded list of visual argument map nodes."
+        },
+        "edges": {
+          "type": "array",
+          "description": "Bounded list of directed edges connecting argument map nodes."
+        },
+        "guidedMap": {
+          "type": "object",
+          "description": "Optional guided question mindmap stages leading from the Luận đề through sub-questions and big questions to the conclusion."
+        },
+        "draftText": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40000,
+          "description": "Student-authored essay draft prose."
+        },
+        "revisions": {
+          "type": "array",
+          "description": "Bounded list of independent draft revision snapshots."
+        },
+        "socraticHistory": {
+          "type": "array",
+          "description": "Bounded list of Socratic scaffolding sessions and student reflections."
+        },
+        "educatorComments": {
+          "type": "array",
+          "description": "Bounded list of educator feedback comments."
+        },
+        "rubric": {
+          "type": "object",
+          "description": "Educator rubric evaluation scores and summary note."
+        },
+        "preTestScore": {
+          "type": "number",
+          "description": "Baseline score before IdeaFlow scaffolding (0-100)."
+        },
+        "postTestScore": {
+          "type": "number",
+          "description": "Evaluated post-intervention score (0-100)."
+        },
+        "independentRevisionCount": {
+          "type": "number",
+          "description": "Count of independent student revisions."
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Optional server timestamp when student explicitly submitted essay and argument map for teacher review."
+        },
+        "submissionNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional note from student accompanying submission to teacher."
+        },
+        "classGroupId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Class group join code / ID to which this essay was explicitly submitted."
+        },
+        "classGroupName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100,
+          "description": "Display name of the target class group."
+        },
+        "targetTeacherId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the teacher owning the target class group; present only while submitted or completed."
+        },
+        "targetTeacherName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Display name of the target teacher."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of essay creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "studentName",
+        "studentId",
+        "cohortGroup",
+        "topicTitle",
+        "topicPrompt",
+        "topicCategory",
+        "status",
+        "nodes",
+        "edges",
+        "draftText",
+        "revisions",
+        "socraticHistory",
+        "educatorComments",
+        "preTestScore",
+        "independentRevisionCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ResearchTrialRecord": {
+      "title": "ResearchTrialRecord",
+      "description": "Anonymized experimental pre-post writing research record managed by administrators.",
+      "type": "object",
+      "properties": {
+        "participantCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Anonymized participant code."
+        },
+        "cohort": {
+          "type": "string",
+          "enum": ["treatment", "control"],
+          "description": "Study cohort."
+        },
+        "topicCategory": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Topic domain."
+        },
+        "preScore": {
+          "type": "number",
+          "description": "Pre-test score (0-100)."
+        },
+        "postScore": {
+          "type": "number",
+          "description": "Post-test score (0-100)."
+        },
+        "thesisScore": {
+          "type": "number",
+          "description": "Thesis rubric score (1-4)."
+        },
+        "evidenceScore": {
+          "type": "number",
+          "description": "Evidence rubric score (1-4)."
+        },
+        "counterargumentScore": {
+          "type": "number",
+          "description": "Counterargument rubric score (1-4)."
+        },
+        "rebuttalScore": {
+          "type": "number",
+          "description": "Rebuttal rubric score (1-4)."
+        },
+        "socraticProbesAnswered": {
+          "type": "number",
+          "description": "Number of Socratic probes answered."
+        },
+        "mapNodesCreated": {
+          "type": "number",
+          "description": "Number of argument map nodes created."
+        },
+        "independentRevisions": {
+          "type": "number",
+          "description": "Number of independent revisions."
+        },
+        "studentAuthoredPercent": {
+          "type": "number",
+          "description": "Percentage of student-authored prose (0-100)."
+        },
+        "recordedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of record creation."
+        }
+      },
+      "required": [
+        "participantCode",
+        "cohort",
+        "topicCategory",
+        "preScore",
+        "postScore",
+        "thesisScore",
+        "evidenceScore",
+        "counterargumentScore",
+        "rebuttalScore",
+        "socraticProbesAnswered",
+        "mapNodesCreated",
+        "independentRevisions",
+        "studentAuthoredPercent",
+        "recordedAt"
+      ]
+    },
+    "SecurityTelemetry": {
+      "title": "SecurityTelemetry",
+      "description": "Server-verified IP, device fingerprint summary, and trial usage telemetry for anti-loophole auditing.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID."
+        },
+        "lastIp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Most recent observed client IP address."
+        },
+        "deviceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Client device identifier hash."
+        },
+        "deviceLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Parsed OS and browser summary."
+        },
+        "accountsOnIp": {
+          "type": "number",
+          "description": "Count of distinct accounts observed from this IP."
+        },
+        "accountsOnDevice": {
+          "type": "number",
+          "description": "Count of distinct accounts observed from this device."
+        },
+        "isFlagged": {
+          "type": "boolean",
+          "description": "Whether multi-account loophole risk was detected."
+        },
+        "flagReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional reason why account was flagged."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest telemetry sync."
+        }
+      },
+      "required": [
+        "uid",
+        "lastIp",
+        "deviceId",
+        "deviceLabel",
+        "accountsOnIp",
+        "accountsOnDevice",
+        "isFlagged",
+        "updatedAt"
+      ]
+    },
+    "ClassGroup": {
+      "title": "ClassGroup",
+      "description": "Submission-only classroom group owned by a teacher or admin (no chat). Document ID is the normalized join code.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$",
+          "description": "Normalized class join code and document ID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Class group title."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 240,
+          "description": "Optional short description of the class submission group."
+        },
+        "joinCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$",
+          "description": "Shareable code students use to join this class group."
+        },
+        "teacherId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the teacher or admin who created the class group."
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the teacher."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of class creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last class update."
+        }
+      },
+      "required": ["id", "name", "joinCode", "teacherId", "teacherName", "createdAt", "updatedAt"]
+    },
+    "ClassEnrollment": {
+      "title": "ClassEnrollment",
+      "description": "Verified student membership in a submission-only ClassGroup, keyed by {classId}_{studentUid}.",
+      "type": "object",
+      "properties": {
+        "classId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9\\-]+$",
+          "description": "ID/joinCode of the joined ClassGroup."
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Cached name of the ClassGroup verified against parent doc."
+        },
+        "teacherId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the class teacher verified against parent doc."
+        },
+        "teacherName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the class teacher verified against parent doc."
+        },
+        "studentUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the enrolled student."
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the enrolled student."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the student joined the class group."
+        }
+      },
+      "required": ["classId", "className", "teacherId", "teacherName", "studentUid", "studentName", "joinedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Administrator privilege documents. Bootstrapped admin or existing admins manage entries."
+    },
+    "/teachers/{teacherId}": {
+      "schema": { "$ref": "#/entities/TeacherRole" },
+      "description": "Teacher privilege documents managed strictly by administrators; grants access to submitted essays review and research lab."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles containing PII and approval state; readable only by owner or admin."
+    },
+    "/classGroups/{classId}": {
+      "schema": { "$ref": "#/entities/ClassGroup" },
+      "description": "Submission-only class groups owned by teachers/admins, keyed by join code (no chat, no PII)."
+    },
+    "/classEnrollments/{enrollmentId}": {
+      "schema": { "$ref": "#/entities/ClassEnrollment" },
+      "description": "Student enrollments in class groups keyed by {classId}_{studentUid}, verifying submission routing."
+    },
+    "/essays/{essayId}": {
+      "schema": { "$ref": "#/entities/EssayProject" },
+      "description": "Student essay projects, argument maps, revisions, and Socratic logs scoped by ownerId; teachers can only view essays submitted to their own class groups."
+    },
+    "/researchTrials/{trialId}": {
+      "schema": { "$ref": "#/entities/ResearchTrialRecord" },
+      "description": "Anonymized pre-post scientific research trial records managed by teachers and administrators."
+    },
+    "/securityTelemetry/{userId}": {
+      "schema": { "$ref": "#/entities/SecurityTelemetry" },
+      "description": "Per-user IP and device tracking telemetry readable by owner or admin for anti-loophole review."
+    }
+  }
+}

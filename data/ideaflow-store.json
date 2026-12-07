@@ -1,0 +1,700 @@
+{
+  "projects": [
+    {
+      "id": "proj-minhanh-giaothong",
+      "studentName": "Nguyễn Minh Anh",
+      "studentId": "HS-104",
+      "cohortGroup": "treatment",
+      "topicTitle": "Hạn chế xe cá nhân tại khu đô thị di sản",
+      "topicPrompt": "Chính quyền đô thị có nên cấm hoàn toàn xe động cơ đốt trong cá nhân tại các khu phố cổ mật độ cao để thúc đẩy phát triển bền vững và không gian công cộng không?",
+      "topicCategory": "Chính sách Đô thị",
+      "status": "in_progress",
+      "preTestScore": 66,
+      "postTestScore": 84,
+      "independentRevisionCount": 4,
+      "updatedAt": "2026-11-28T14:20:00.000Z",
+      "nodes": [
+        {
+          "id": "n-thesis-1",
+          "type": "thesis",
+          "title": "Chuyển đổi theo lộ trình thay vì cấm đột ngột",
+          "reasoning": "Các đô thị nên hạn chế xe cá nhân chạy xăng tại khu phố cổ theo lộ trình thu phí tắc nghẽn kết hợp với xe buýt điện trung chuyển tần suất cao, vừa giảm phát thải vừa bảo đảm quyền tiếp cận công bằng.",
+          "warrantNote": "Cân bằng giữa mục tiêu môi trường và sinh kế người dân.",
+          "x": 340,
+          "y": 42,
+          "linkedParagraphIndex": 0,
+          "aiProbedCount": 1
+        },
+        {
+          "id": "n-claim-1",
+          "type": "claim",
+          "title": "Giảm ô nhiễm khí thải và bảo vệ sức khỏe cộng đồng",
+          "reasoning": "Những tuyến phố cổ chật hẹp tạo hiệu ứng tích tụ khí thải NO2 ở tầm thấp, gây ảnh hưởng trực tiếp tới người đi bộ và tiểu thương buôn bán.",
+          "warrantNote": "Cấu trúc không gian hẹp làm nồng độ bụi mịn khó khuếch tán.",
+          "x": 90,
+          "y": 205,
+          "linkedParagraphIndex": 1,
+          "aiProbedCount": 1
+        },
+        {
+          "id": "n-evidence-1",
+          "type": "evidence",
+          "title": "Nghiên cứu vùng phát thải thấp tại trung tâm Madrid",
+          "reasoning": "Sau 18 tháng hạn chế xe cá nhân chạy xăng tại khu trung tâm Madrid, nồng độ NO2 giảm 32% trong khi lượng khách đi bộ mua sắm cuối tuần vẫn tăng trưởng tích cực.",
+          "x": 75,
+          "y": 375,
+          "linkedParagraphIndex": 1,
+          "aiProbedCount": 0
+        },
+        {
+          "id": "n-counter-1",
+          "type": "counterargument",
+          "title": "Gánh nặng với lao động tự do và người cao tuổi vùng ven",
+          "reasoning": "Ý kiến phản biện cho rằng lệnh cấm cứng nhắc sẽ gây khó khăn cho thợ sửa chữa, người giao hàng và cư dân lớn tuổi ở ngoại ô vốn thiếu kết nối tàu điện.",
+          "x": 575,
+          "y": 205,
+          "linkedParagraphIndex": 2,
+          "aiProbedCount": 1
+        },
+        {
+          "id": "n-rebuttal-1",
+          "type": "rebuttal",
+          "title": "Cấp phép khung giờ và tái đầu tư vào xe trung chuyển",
+          "reasoning": "Áp dụng phí tắc nghẽn theo khung giờ kèm giấy phép ưu tiên cho xe dịch vụ thiết yếu, đồng thời dùng nguồn thu tài trợ xe buýt điện sàn thấp sẽ giải quyết bài toán công bằng xã hội.",
+          "x": 575,
+          "y": 375,
+          "linkedParagraphIndex": 3,
+          "aiProbedCount": 0
+        }
+      ],
+      "edges": [
+        {
+          "id": "e-1",
+          "fromId": "n-claim-1",
+          "toId": "n-thesis-1",
+          "relation": "supports"
+        },
+        {
+          "id": "e-2",
+          "fromId": "n-evidence-1",
+          "toId": "n-claim-1",
+          "relation": "evidences"
+        },
+        {
+          "id": "e-3",
+          "fromId": "n-counter-1",
+          "toId": "n-thesis-1",
+          "relation": "challenges"
+        },
+        {
+          "id": "e-4",
+          "fromId": "n-rebuttal-1",
+          "toId": "n-counter-1",
+          "relation": "rebuts"
+        }
+      ],
+      "draftText": "Các khu phố cổ được quy hoạch từ nhiều thế kỷ trước khi ô tô và xe máy cá nhân xuất hiện, nhưng ngày nay dòng phương tiện hằng ngày đang chiếm lĩnh gần như toàn bộ mặt đường chật hẹp. Thay vì ban hành lệnh cấm tuyệt đối ngay lập tức, chính quyền đô thị nên áp dụng lộ trình thu phí vào vùng lõi kết hợp phát triển giao thông công cộng tần suất cao để giảm phát thải mà không cô lập nhóm cư dân yếu thế.\n\nTrước hết, việc cắt giảm phương tiện đốt trong giải quyết trực tiếp mối nguy sức khỏe đô thị bắt nguồn từ đặc thù kiến trúc. Những con phố nhỏ tạo ra hiệu ứng hẻm núi giữ lại khí NO2 và bụi mịn ngay ngang tầm thở của người đi bộ và người bán hàng. Thực tế triển khai vùng phát thải thấp tại trung tâm Madrid cho thấy nồng độ NO2 đã giảm 32% chỉ sau 18 tháng, đồng thời lượng người đi bộ mua sắm dịp cuối tuần tăng lên, chứng minh không khí trong lành và kinh tế địa phương có thể song hành.\n\nTuy nhiên, nhiều ý kiến lo ngại rằng lệnh cấm xe cá nhân đồng loạt sẽ đẩy chi phí đi lại lên cao đối với thợ kỹ thuật, tiểu thương giao hàng và người cao tuổi từ khu vực ngoại thành chưa có đường sắt đô thị thuận tiện. Nếu chính sách chỉ đẩy người thu nhập thấp ra khỏi khu trung tâm mà không tạo phương án thay thế khả thi, khu di sản có nguy cơ trở thành không gian khép kín thiếu công bằng.\n\nChính vì vậy, mô hình thu phí theo khung giờ gắn với tái phân bổ ngân sách cho hạ tầng công cộng sẽ hóa giải thỏa đáng xung đột này. Việc miễn giảm cho xe vận chuyển hàng hóa thiết yếu vào sáng sớm và dùng tiền thu phí để vận hành các tuyến xe buýt điện nhỏ miễn phí giúp người lao động lẫn người cao tuổi vẫn tiếp cận thuận lợi, trong khi lưu lượng xe quá cảnh không cần thiết giảm mạnh.",
+      "revisions": [
+        {
+          "id": "rev-1",
+          "timestamp": "2026-11-27T10:15:00.000Z",
+          "wordCount": 98,
+          "note": "Bản nháp đầu tiên trước khi bổ sung góc nhìn phản biện",
+          "text": "Các khu phố cổ không được thiết kế cho xe cộ hiện đại. Thành phố nên cấm xe xăng để giảm ô nhiễm không khí và bảo vệ di sản. Tại Madrid, khí thải đã giảm sau khi hạn chế xe cá nhân."
+        },
+        {
+          "id": "rev-2",
+          "timestamp": "2026-11-28T14:20:00.000Z",
+          "wordCount": 332,
+          "note": "Bổ sung phản biện về công bằng xã hội và giải pháp xe buýt trung chuyển sau câu hỏi gợi mở",
+          "text": "Các khu phố cổ được quy hoạch từ nhiều thế kỷ trước khi ô tô và xe máy cá nhân xuất hiện, nhưng ngày nay dòng phương tiện hằng ngày đang chiếm lĩnh gần như toàn bộ mặt đường chật hẹp..."
+        }
+      ],
+      "socraticHistory": [
+        {
+          "id": "soc-1",
+          "timestamp": "2026-11-27T11:05:00.000Z",
+          "focusArea": "Phản biện & Công bằng Xã hội",
+          "targetNodeId": "n-thesis-1",
+          "diagnosticSummary": "Bản nháp ban đầu đề xuất cấm hoàn toàn xe cá nhân nhưng chưa tính đến tác động sinh kế đối với lao động tự do và người lớn tuổi.",
+          "suggestedMapAction": "Thêm một nút Phản biện phân tích nhóm người phụ thuộc xe cá nhân, sau đó nối với một nút Bác bỏ nêu giải pháp chính sách cụ thể.",
+          "questions": [
+            {
+              "id": "sq-1",
+              "question": "Nếu thành phố cấm xe cá nhân ngay lập tức, nhóm lao động hoặc cư dân nào chưa có phương tiện công cộng thay thế—và giải pháp của em sẽ giữ kết nối cho họ ra sao?",
+              "pedagogicalGoal": "Nhận diện xung đột lợi ích và điều chỉnh luận điểm sắc bén hơn.",
+              "studentResponse": "Thợ sửa chữa, người giao hàng và người cao tuổi ở vùng ven cần phương tiện tiếp cận. Chuyển sang thu phí tắc nghẽn kết hợp khung giờ giao hàng và xe buýt điện trung chuyển sẽ bảo vệ quyền đi lại của họ.",
+              "convertedToNodeId": "n-counter-1"
+            },
+            {
+              "id": "sq-2",
+              "question": "Trong dẫn chứng tại Madrid, vì sao doanh thu bán lẻ cuối tuần lại tăng khi số lượng ô tô đi vào trung tâm giảm? Cơ chế nhân quả ở đây là gì?",
+              "pedagogicalGoal": "Làm rõ cầu nối logic giữa dẫn chứng thực tiễn và luận cứ."
+            }
+          ]
+        }
+      ],
+      "educatorComments": [
+        {
+          "id": "com-1",
+          "timestamp": "2026-11-28T15:10:00.000Z",
+          "authorName": "TS. Nguyễn Thu Hà",
+          "targetType": "paragraph",
+          "targetId": "1",
+          "comment": "Dẫn chứng từ Madrid rất thuyết phục và gắn chặt với lập luận môi trường. Trước khi hoàn thiện, em hãy làm rõ thêm cách xe buýt điện trung chuyển tránh ùn tắc cục bộ vào giờ cao điểm.",
+          "status": "open"
+        }
+      ],
+      "rubric": {
+        "thesisClarity": 4,
+        "causalReasoning": 3,
+        "evidenceIntegration": 4,
+        "counterargumentDepth": 3,
+        "evaluatedAt": "2026-11-28T15:12:00.000Z",
+        "evaluatorName": "TS. Nguyễn Thu Hà",
+        "summaryNote": "Tư duy lập luận tiến bộ rõ rệt sau khi bổ sung phản biện về người lao động vùng ven. Cần siết chặt hơn lập luận nhân quả ở đoạn 2."
+      }
+    },
+    {
+      "id": "proj-duchuy-thuattoan",
+      "studentName": "Trần Đức Huy",
+      "studentId": "HS-109",
+      "cohortGroup": "treatment",
+      "topicTitle": "Thuật toán Mạng xã hội & Đối thoại Công dân",
+      "topicPrompt": "Việc cá nhân hóa nội dung dựa trên thuật toán tối ưu tương tác có làm suy yếu tư duy phản biện và đối thoại dân chủ trong xã hội hiện đại không?",
+      "topicCategory": "Công dân Số",
+      "status": "needs_counterargument",
+      "preTestScore": 62,
+      "independentRevisionCount": 2,
+      "updatedAt": "2026-11-28T11:45:00.000Z",
+      "nodes": [
+        {
+          "id": "n-l-thesis",
+          "type": "thesis",
+          "title": "Mặc định dòng thời gian tuyến tính và minh bạch thuật toán",
+          "reasoning": "Thuật toán tối ưu hóa cảm xúc làm xói mòn không gian đối thoại chung; các nền tảng số cần thiết lập dòng thời gian theo trình tự thời gian làm mặc định và cho phép người dùng kiểm soát tiêu chí xếp hạng.",
+          "x": 340,
+          "y": 50,
+          "linkedParagraphIndex": 0,
+          "aiProbedCount": 0
+        },
+        {
+          "id": "n-l-claim",
+          "type": "claim",
+          "title": "Khuếch đại phẫn nộ làm sai lệch nhận thức về đồng thuận xã hội",
+          "reasoning": "Hệ thống đề xuất ưu tiên các phản ứng cảm xúc mạnh, khiến quan điểm cực đoan trông có vẻ phổ biến hơn thực tế.",
+          "x": 160,
+          "y": 230,
+          "linkedParagraphIndex": 1,
+          "aiProbedCount": 0
+        },
+        {
+          "id": "n-l-evidence",
+          "type": "evidence",
+          "title": "Phân tích lan truyền ngôn ngữ cảm xúc trên mạng xã hội",
+          "reasoning": "Các nghiên cứu về truyền thông chính trị trực tuyến ghi nhận bài viết chứa từ ngữ phẫn nộ đạo đức có tỷ lệ chia sẻ lại cao hơn khoảng 20% mỗi từ so với bài phân tích trung lập.",
+          "x": 160,
+          "y": 390,
+          "linkedParagraphIndex": 1,
+          "aiProbedCount": 0
+        }
+      ],
+      "edges": [
+        {
+          "id": "el-1",
+          "fromId": "n-l-claim",
+          "toId": "n-l-thesis",
+          "relation": "supports"
+        },
+        {
+          "id": "el-2",
+          "fromId": "n-l-evidence",
+          "toId": "n-l-claim",
+          "relation": "evidences"
+        }
+      ],
+      "draftText": "Người trẻ ngày nay tiếp cận thông tin xã hội chủ yếu thông qua các luồng đề xuất cá nhân hóa được lập trình để giữ chân người xem lâu nhất có thể. Bởi vì thuật toán tối ưu tương tác có xu hướng thưởng cho sự phẫn nộ hơn là tranh luận điềm tĩnh, các nền tảng số cần đưa chế độ hiển thị theo trình tự thời gian trở thành lựa chọn mặc định kèm theo quyền minh bạch thuật toán cho người dùng.\n\nKhi hệ thống xếp hạng đặt tốc độ nhấp chuột lên hàng đầu, việc đẩy cao xung đột cảm xúc trở thành con đường ngắn nhất để đạt độ phủ sóng. Nhiều khảo sát truyền thông trực tuyến cho thấy những bài đăng sử dụng ngôn từ kích động đạo đức lan truyền nhanh hơn đáng kể so với các bài phân tích chính sách đa chiều, khiến người đọc dễ đánh giá quá cao mức độ chia rẽ trong cộng đồng.",
+      "revisions": [
+        {
+          "id": "rev-l1",
+          "timestamp": "2026-11-28T11:45:00.000Z",
+          "wordCount": 152,
+          "note": "Bản nháp hai đoạn đầu — còn thiếu đoạn phản biện và bác bỏ",
+          "text": "Người trẻ ngày nay tiếp cận thông tin xã hội chủ yếu thông qua các luồng đề xuất cá nhân hóa..."
+        }
+      ],
+      "socraticHistory": [],
+      "educatorComments": [
+        {
+          "id": "com-l1",
+          "timestamp": "2026-11-28T12:15:00.000Z",
+          "authorName": "TS. Nguyễn Thu Hà",
+          "targetType": "general",
+          "comment": "Luận điểm mở bài mạch lạc. Bước tiếp theo em hãy đặt câu hỏi phản biện: nếu hiển thị hoàn toàn theo thời gian thực, liệu nội dung rác và các tài khoản đăng bài tần suất cao có chiếm ưu thế không?",
+          "status": "open"
+        }
+      ]
+    },
+    {
+      "id": "proj-thaonhi-hocphi",
+      "studentName": "Lê Thảo Nhi",
+      "studentId": "HS-112",
+      "cohortGroup": "treatment",
+      "topicTitle": "Mô hình Chia sẻ Thu nhập trong Giáo dục Đại học",
+      "topicPrompt": "Các trường đại học công lập có nên thay thế khoản vay học phí truyền thống bằng thỏa thuận chia sẻ thu nhập sau tốt nghiệp (ISA) có mức trần bảo vệ không?",
+      "topicCategory": "Kinh tế Giáo dục",
+      "status": "ready_for_review",
+      "preTestScore": 68,
+      "postTestScore": 87,
+      "independentRevisionCount": 5,
+      "updatedAt": "2026-11-29T09:30:00.000Z",
+      "nodes": [
+        {
+          "id": "n-p-thesis",
+          "type": "thesis",
+          "title": "Quỹ ISA công lập có trần hoàn trả kết hợp học bổng nhu cầu",
+          "reasoning": "Đại học công lập chỉ nên áp dụng mô hình đóng góp theo thu nhập có giới hạn trần song song với học bổng hỗ trợ sinh viên nghèo, qua đó giảm áp lực nợ khởi nghiệp mà không trừng phạt người làm công tác xã hội.",
+          "x": 340,
+          "y": 45,
+          "linkedParagraphIndex": 0,
+          "aiProbedCount": 2
+        },
+        {
+          "id": "n-p-claim1",
+          "type": "claim",
+          "title": "Bảo vệ rủi ro giúp sinh viên thế hệ đầu mạnh dạn học tập",
+          "reasoning": "Nghĩa vụ trả nợ cố định hằng tháng khiến sinh viên gia đình thu nhập thấp e ngại theo học các ngành nghiên cứu dài hạn hoặc nghệ thuật.",
+          "x": 110,
+          "y": 215,
+          "linkedParagraphIndex": 1,
+          "aiProbedCount": 1
+        },
+        {
+          "id": "n-p-counter",
+          "type": "counterargument",
+          "title": "Nguy cơ chọn lọc ngành học và gánh nặng cho người thu nhập cao",
+          "reasoning": "Giới chuyên gia cảnh báo mô hình ISA không kiểm soát có thể khiến sinh viên ngành lương cao phải đóng gấp nhiều lần học phí gốc, đồng thời khiến nhà tài trợ ưu tiên ngành kỹ thuật hơn nhân văn.",
+          "x": 560,
+          "y": 215,
+          "linkedParagraphIndex": 2,
+          "aiProbedCount": 1
+        },
+        {
+          "id": "n-p-rebuttal",
+          "type": "rebuttal",
+          "title": "Quỹ rủi ro công lập thống nhất và trần hoàn trả 1,4 lần",
+          "reasoning": "Vận hành ISA qua quỹ công lập dùng chung với mức trần tối đa 1,4 lần học phí và cấm phân biệt tỷ lệ theo ngành học sẽ triệt tiêu động cơ trục lợi tư nhân.",
+          "x": 560,
+          "y": 380,
+          "linkedParagraphIndex": 3,
+          "aiProbedCount": 1
+        }
+      ],
+      "edges": [
+        {
+          "id": "ep-1",
+          "fromId": "n-p-claim1",
+          "toId": "n-p-thesis",
+          "relation": "supports"
+        },
+        {
+          "id": "ep-2",
+          "fromId": "n-p-counter",
+          "toId": "n-p-thesis",
+          "relation": "challenges"
+        },
+        {
+          "id": "ep-3",
+          "fromId": "n-p-rebuttal",
+          "toId": "n-p-counter",
+          "relation": "rebuts"
+        }
+      ],
+      "draftText": "Chi phí đại học gia tăng đã biến giáo dục bậc cao từ chiếc thang thăng tiến xã hội thành một canh bạc tài chính đối với nhiều gia đình có thu nhập trung bình và thấp. Việc thay thế các khoản vay trả góp cứng nhắc bằng thỏa thuận đóng góp theo tỷ lệ thu nhập do nhà nước điều phối—đi kèm học bổng bảo trợ cơ bản—giúp mở rộng cơ hội học tập mà vẫn tránh được bẫy lãi suất kép.\n\nCác khoản vay truyền thống đòi hỏi mức trả nợ cố định bất kể sinh viên tốt nghiệp vào giai đoạn thị trường thuận lợi hay suy thoái. Ngược lại, khi nghĩa vụ đóng góp chỉ kích hoạt vượt ngưỡng thu nhập đủ sống, người trẻ có thể tự tin lựa chọn nghề giáo viên, công tác xã hội hay nghiên cứu cơ bản mà không đối diện nguy cơ vỡ nợ trong những năm đầu sự nghiệp.\n\nTuy nhiên, người phản đối chỉ ra rằng các thí điểm chia sẻ thu nhập tư nhân từng áp mức phí cao hơn với sinh viên khoa học xã hội và thu quá mức từ nhóm đạt thu nhập cao. Nếu thiếu quy định công minh, cơ chế tài chính này dễ khuyến khích đầu tư thiên lệch vào các ngành kỹ thuật sinh lời nhanh.\n\nMột quỹ chia sẻ rủi ro công lập thống nhất với các điều khoản luật định rõ ràng sẽ khắc phục triệt để hai lỗ hổng đó. Bằng cách cấm phân biệt mức trích nộp theo chuyên ngành và ấn định trần đóng góp trọn đời ở mức 1,4 lần học phí gốc, hệ thống vẫn duy trì tính bền vững tài chính mà không bóp méo lựa chọn học thuật của sinh viên.",
+      "revisions": [
+        {
+          "id": "rev-p1",
+          "timestamp": "2026-11-26T16:00:00.000Z",
+          "wordCount": 95,
+          "note": "Bản nháp đầu tập trung vào nỗi lo nợ học phí",
+          "text": "Nợ học phí ngăn cản sinh viên nghèo vào đại học. Thỏa thuận chia sẻ thu nhập giải quyết vấn đề này bằng cách gắn khoản trả với mức lương."
+        },
+        {
+          "id": "rev-p2",
+          "timestamp": "2026-11-29T09:30:00.000Z",
+          "wordCount": 280,
+          "note": "Bổ sung lập luận trần hoàn trả 1,4 lần sau khi trả lời câu hỏi gợi mở Socrates",
+          "text": "Chi phí đại học gia tăng đã biến giáo dục bậc cao từ chiếc thang thăng tiến xã hội thành một canh bạc tài chính..."
+        }
+      ],
+      "socraticHistory": [
+        {
+          "id": "soc-p1",
+          "timestamp": "2026-11-28T18:20:00.000Z",
+          "focusArea": "Cơ chế quản trị & Công bằng ngành học",
+          "targetNodeId": "n-p-counter",
+          "diagnosticSummary": "Em đã chỉ ra rủi ro phân biệt đối xử với nhóm ngành nhân văn—giờ hãy làm rõ cơ chế thể chế nào ngăn quỹ công lập lặp lại sai lầm này.",
+          "suggestedMapAction": "Nối thêm một nút Bác bỏ quy định trần hoàn trả và quỹ rủi ro đồng nhất.",
+          "questions": [
+            {
+              "id": "sq-p1",
+              "question": "Nếu người có thu nhập cao phải đóng góp nhiều hơn nhiều lần so với học phí thực tế, điều gì ngăn họ rút khỏi chương trình để vay thương mại—và mức trần hoàn trả giải quyết động cơ này như thế nào?",
+              "pedagogicalGoal": "Phân tích lựa chọn bất lợi và tính bền vững chính sách.",
+              "studentResponse": "Mức trần hoàn trả 1,4 lần giúp sinh viên thu nhập cao không bị bù chéo vô hạn, nhờ vậy họ vẫn sẵn sàng tham gia quỹ chung.",
+              "convertedToNodeId": "n-p-rebuttal"
+            }
+          ]
+        }
+      ],
+      "educatorComments": []
+    },
+    {
+      "id": "proj-quocbao-internet",
+      "studentName": "Phạm Quốc Bảo",
+      "studentId": "HS-118",
+      "cohortGroup": "control",
+      "topicTitle": "Hạ tầng Internet Băng thông rộng Công cộng",
+      "topicPrompt": "Internet tốc độ cao có nên được quản lý và đầu tư như một tiện ích công cộng thiết yếu tương tự điện và nước sạch không?",
+      "topicCategory": "Hạ tầng Công cộng",
+      "status": "completed",
+      "preTestScore": 64,
+      "postTestScore": 71,
+      "independentRevisionCount": 1,
+      "updatedAt": "2026-11-25T16:40:00.000Z",
+      "nodes": [
+        {
+          "id": "n-d-thesis",
+          "type": "thesis",
+          "title": "Mạng cáp quang công cộng tại khu vực vùng sâu vùng xa",
+          "reasoning": "Chính quyền địa phương nên đầu tư mạng cáp quang truy cập mở như hạ tầng tiện ích công tại những khu vực tư nhân không mặn mà đầu tư vì biên lợi nhuận thấp.",
+          "x": 340,
+          "y": 60,
+          "linkedParagraphIndex": 0,
+          "aiProbedCount": 0
+        },
+        {
+          "id": "n-d-claim",
+          "type": "claim",
+          "title": "Đặc tính độc quyền tự nhiên của hạ tầng cáp ngầm",
+          "reasoning": "Việc đào đường đặt nhiều hệ thống đường ống cáp song song gây lãng phí nguồn lực tương tự mạng lưới cấp nước.",
+          "x": 180,
+          "y": 250,
+          "linkedParagraphIndex": 1,
+          "aiProbedCount": 0
+        }
+      ],
+      "edges": [
+        {
+          "id": "ed-1",
+          "fromId": "n-d-claim",
+          "toId": "n-d-thesis",
+          "relation": "supports"
+        }
+      ],
+      "draftText": "Internet tốc độ cao ổn định ngày nay là điều kiện thiết yếu cho học tập trực tuyến, khám bệnh từ xa và tìm kiếm việc làm, nhưng nhiều khu vực nông thôn hoặc thu nhập thấp vẫn thiếu hạ tầng chất lượng vì doanh nghiệp viễn thông ngại biên lợi nhuận thấp. Vì vậy, chính quyền nên đầu tư lớp cáp quang vật lý như một tiện ích công cộng và cho phép các nhà cung cấp dịch vụ thuê lại công bằng.\n\nXét về kinh tế học hạ tầng, mạng cáp quang mang đặc điểm độc quyền tự nhiên rõ rệt vì việc đào rãnh lắp đặt nhiều tuyến cáp trùng lặp trên cùng một tuyến phố gây lãng phí vốn xã hội. Coi đường truyền vật lý tương tự đường ống cấp nước giúp tránh đầu tư dàn trải trong khi vẫn giữ được cạnh tranh lành mạnh ở khâu cung cấp gói cước cho người dân.",
+      "revisions": [
+        {
+          "id": "rev-d1",
+          "timestamp": "2026-11-25T16:40:00.000Z",
+          "wordCount": 162,
+          "note": "Bản viết nhóm đối chứng (một lượt viết)",
+          "text": "Internet tốc độ cao ổn định ngày nay là điều kiện thiết yếu cho học tập trực tuyến..."
+        }
+      ],
+      "socraticHistory": [],
+      "educatorComments": [
+        {
+          "id": "com-d1",
+          "timestamp": "2026-11-26T09:00:00.000Z",
+          "authorName": "TS. Nguyễn Thu Hà",
+          "targetType": "general",
+          "comment": "So sánh kinh tế với hệ thống cấp nước hợp lý, nhưng bài viết vẫn thiếu đoạn phản biện về rủi ro ngân sách địa phương khi bảo trì hạ tầng.",
+          "status": "resolved"
+        }
+      ],
+      "rubric": {
+        "thesisClarity": 3,
+        "causalReasoning": 3,
+        "evidenceIntegration": 2,
+        "counterargumentDepth": 2,
+        "evaluatedAt": "2026-11-26T09:05:00.000Z",
+        "evaluatorName": "TS. Nguyễn Thu Hà",
+        "summaryNote": "Nhóm đối chứng: luận điểm chính gọn nhưng ít tự sửa bài và thiếu chiều sâu phản biện."
+      }
+    }
+  ],
+  "trials": [
+    {
+      "id": "tr-01",
+      "participantCode": "TN-01",
+      "cohort": "treatment",
+      "topicCategory": "Chính sách Đô thị",
+      "preScore": 66,
+      "postScore": 84,
+      "thesisScore": 4,
+      "evidenceScore": 3.8,
+      "counterargumentScore": 3.5,
+      "rebuttalScore": 3.5,
+      "socraticProbesAnswered": 5,
+      "mapNodesCreated": 5,
+      "independentRevisions": 4,
+      "studentAuthoredPercent": 100,
+      "recordedAt": "2026-11-20T10:00:00.000Z"
+    },
+    {
+      "id": "tr-02",
+      "participantCode": "TN-02",
+      "cohort": "treatment",
+      "topicCategory": "Kinh tế Giáo dục",
+      "preScore": 68,
+      "postScore": 87,
+      "thesisScore": 4,
+      "evidenceScore": 3.7,
+      "counterargumentScore": 3.8,
+      "rebuttalScore": 3.7,
+      "socraticProbesAnswered": 6,
+      "mapNodesCreated": 6,
+      "independentRevisions": 5,
+      "studentAuthoredPercent": 100,
+      "recordedAt": "2026-11-21T10:00:00.000Z"
+    },
+    {
+      "id": "tr-03",
+      "participantCode": "TN-03",
+      "cohort": "treatment",
+      "topicCategory": "Công dân Số",
+      "preScore": 61,
+      "postScore": 81,
+      "thesisScore": 3.6,
+      "evidenceScore": 3.5,
+      "counterargumentScore": 3.4,
+      "rebuttalScore": 3.3,
+      "socraticProbesAnswered": 4,
+      "mapNodesCreated": 5,
+      "independentRevisions": 4,
+      "studentAuthoredPercent": 100,
+      "recordedAt": "2026-11-21T14:00:00.000Z"
+    },
+    {
+      "id": "tr-04",
+      "participantCode": "TN-04",
+      "cohort": "treatment",
+      "topicCategory": "Môi trường & Khí hậu",
+      "preScore": 59,
+      "postScore": 79,
+      "thesisScore": 3.5,
+      "evidenceScore": 3.4,
+      "counterargumentScore": 3.6,
+      "rebuttalScore": 3.2,
+      "socraticProbesAnswered": 5,
+      "mapNodesCreated": 5,
+      "independentRevisions": 3,
+      "studentAuthoredPercent": 100,
+      "recordedAt": "2026-11-22T09:00:00.000Z"
+    },
+    {
+      "id": "tr-05",
+      "participantCode": "TN-05",
+      "cohort": "treatment",
+      "topicCategory": "Y tế Cộng đồng",
+      "preScore": 70,
+      "postScore": 89,
+      "thesisScore": 4,
+      "evidenceScore": 3.9,
+      "counterargumentScore": 3.8,
+      "rebuttalScore": 3.7,
+      "socraticProbesAnswered": 7,
+      "mapNodesCreated": 7,
+      "independentRevisions": 6,
+      "studentAuthoredPercent": 100,
+      "recordedAt": "2026-11-23T11:30:00.000Z"
+    },
+    {
+      "id": "tr-06",
+      "participantCode": "TN-06",
+      "cohort": "treatment",
+      "topicCategory": "Lao động & AI",
+      "preScore": 63,
+      "postScore": 82,
+      "thesisScore": 3.7,
+      "evidenceScore": 3.5,
+      "counterargumentScore": 3.5,
+      "rebuttalScore": 3.4,
+      "socraticProbesAnswered": 4,
+      "mapNodesCreated": 4,
+      "independentRevisions": 4,
+      "studentAuthoredPercent": 100,
+      "recordedAt": "2026-11-24T13:00:00.000Z"
+    },
+    {
+      "id": "tr-07",
+      "participantCode": "TN-07",
+      "cohort": "treatment",
+      "topicCategory": "Chính sách Đô thị",
+      "preScore": 57,
+      "postScore": 78,
+      "thesisScore": 3.4,
+      "evidenceScore": 3.3,
+      "counterargumentScore": 3.4,
+      "rebuttalScore": 3.2,
+      "socraticProbesAnswered": 5,
+      "mapNodesCreated": 5,
+      "independentRevisions": 4,
+      "studentAuthoredPercent": 100,
+      "recordedAt": "2026-11-25T15:00:00.000Z"
+    },
+    {
+      "id": "tr-08",
+      "participantCode": "TN-08",
+      "cohort": "treatment",
+      "topicCategory": "Đạo đức Xã hội",
+      "preScore": 65,
+      "postScore": 85,
+      "thesisScore": 3.8,
+      "evidenceScore": 3.7,
+      "counterargumentScore": 3.6,
+      "rebuttalScore": 3.6,
+      "socraticProbesAnswered": 6,
+      "mapNodesCreated": 6,
+      "independentRevisions": 5,
+      "studentAuthoredPercent": 100,
+      "recordedAt": "2026-11-26T16:15:00.000Z"
+    },
+    {
+      "id": "ct-01",
+      "participantCode": "ĐC-01",
+      "cohort": "control",
+      "topicCategory": "Hạ tầng Công cộng",
+      "preScore": 64,
+      "postScore": 71,
+      "thesisScore": 3,
+      "evidenceScore": 2.5,
+      "counterargumentScore": 2.1,
+      "rebuttalScore": 2,
+      "socraticProbesAnswered": 0,
+      "mapNodesCreated": 2,
+      "independentRevisions": 1,
+      "studentAuthoredPercent": 72,
+      "recordedAt": "2026-11-20T10:30:00.000Z"
+    },
+    {
+      "id": "ct-02",
+      "participantCode": "ĐC-02",
+      "cohort": "control",
+      "topicCategory": "Kinh tế Giáo dục",
+      "preScore": 67,
+      "postScore": 72,
+      "thesisScore": 3.2,
+      "evidenceScore": 2.8,
+      "counterargumentScore": 2.3,
+      "rebuttalScore": 2.1,
+      "socraticProbesAnswered": 0,
+      "mapNodesCreated": 0,
+      "independentRevisions": 2,
+      "studentAuthoredPercent": 64,
+      "recordedAt": "2026-11-21T11:00:00.000Z"
+    },
+    {
+      "id": "ct-03",
+      "participantCode": "ĐC-03",
+      "cohort": "control",
+      "topicCategory": "Công dân Số",
+      "preScore": 60,
+      "postScore": 65,
+      "thesisScore": 2.8,
+      "evidenceScore": 2.6,
+      "counterargumentScore": 1.9,
+      "rebuttalScore": 1.8,
+      "socraticProbesAnswered": 0,
+      "mapNodesCreated": 0,
+      "independentRevisions": 1,
+      "studentAuthoredPercent": 58,
+      "recordedAt": "2026-11-21T15:00:00.000Z"
+    },
+    {
+      "id": "ct-04",
+      "participantCode": "ĐC-04",
+      "cohort": "control",
+      "topicCategory": "Môi trường & Khí hậu",
+      "preScore": 62,
+      "postScore": 67,
+      "thesisScore": 2.9,
+      "evidenceScore": 2.7,
+      "counterargumentScore": 2,
+      "rebuttalScore": 1.9,
+      "socraticProbesAnswered": 0,
+      "mapNodesCreated": 0,
+      "independentRevisions": 1,
+      "studentAuthoredPercent": 68,
+      "recordedAt": "2026-11-22T09:30:00.000Z"
+    },
+    {
+      "id": "ct-05",
+      "participantCode": "ĐC-05",
+      "cohort": "control",
+      "topicCategory": "Y tế Cộng đồng",
+      "preScore": 69,
+      "postScore": 74,
+      "thesisScore": 3.3,
+      "evidenceScore": 2.9,
+      "counterargumentScore": 2.4,
+      "rebuttalScore": 2.2,
+      "socraticProbesAnswered": 0,
+      "mapNodesCreated": 0,
+      "independentRevisions": 2,
+      "studentAuthoredPercent": 61,
+      "recordedAt": "2026-11-23T12:00:00.000Z"
+    },
+    {
+      "id": "ct-06",
+      "participantCode": "ĐC-06",
+      "cohort": "control",
+      "topicCategory": "Lao động & AI",
+      "preScore": 61,
+      "postScore": 66,
+      "thesisScore": 2.7,
+      "evidenceScore": 2.5,
+      "counterargumentScore": 2.1,
+      "rebuttalScore": 2,
+      "socraticProbesAnswered": 0,
+      "mapNodesCreated": 0,
+      "independentRevisions": 1,
+      "studentAuthoredPercent": 66,
+      "recordedAt": "2026-11-24T13:30:00.000Z"
+    },
+    {
+      "id": "ct-07",
+      "participantCode": "ĐC-07",
+      "cohort": "control",
+      "topicCategory": "Chính sách Đô thị",
+      "preScore": 58,
+      "postScore": 63,
+      "thesisScore": 2.6,
+      "evidenceScore": 2.4,
+      "counterargumentScore": 1.9,
+      "rebuttalScore": 1.7,
+      "socraticProbesAnswered": 0,
+      "mapNodesCreated": 0,
+      "independentRevisions": 1,
+      "studentAuthoredPercent": 70,
+      "recordedAt": "2026-11-25T15:30:00.000Z"
+    },
+    {
+      "id": "ct-08",
+      "participantCode": "ĐC-08",
+      "cohort": "control",
+      "topicCategory": "Đạo đức Xã hội",
+      "preScore": 66,
+      "postScore": 71,
+      "thesisScore": 3.1,
+      "evidenceScore": 2.8,
+      "counterargumentScore": 2.2,
+      "rebuttalScore": 2.1,
+      "socraticProbesAnswered": 0,
+      "mapNodesCreated": 0,
+      "independentRevisions": 2,
+      "studentAuthoredPercent": 63,
+      "recordedAt": "2026-11-26T16:45:00.000Z"
+    }
+  ]
+}

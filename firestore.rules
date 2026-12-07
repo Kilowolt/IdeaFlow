@@ -1,0 +1,559 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Global Hardened Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidClassCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 32 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'tiktakgroup.168168@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isTeacher() {
+      return isVerifiedEmail() &&
+        exists(/databases/$(database)/documents/teachers/$(request.auth.uid));
+    }
+
+    function isAdminWithTeacherPermission() {
+      return isAdmin() && (
+        exists(/databases/$(database)/documents/teachers/$(request.auth.uid)) ||
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        !('adminPermission' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.adminPermission == 'teacher'
+      );
+    }
+
+    function canAccessEducatorFeedback() {
+      return isAdminWithTeacherPermission() || isTeacher();
+    }
+
+    function isEducatorOrAdmin() {
+      return isAdmin() || isTeacher();
+    }
+
+    function isApprovedStudent() {
+      return isVerifiedEmail() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.approvalStatus == 'approved';
+    }
+
+    function isSubmittedForTeacherReview(data) {
+      return data.status in ['ready_for_review', 'completed'];
+    }
+
+    function isAssignedTeacherSubmission(data) {
+      return isSubmittedForTeacherReview(data) &&
+        'targetTeacherId' in data &&
+        data.targetTeacherId == request.auth.uid;
+    }
+
+    // Validation Blueprint: AdminRole & TeacherRole
+    function isValidRoleGrant(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: ClassGroup (submission-only classroom, no chat, no PII)
+    function isValidClassGroup(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'joinCode', 'teacherId', 'teacherName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'description', 'joinCode', 'teacherId', 'teacherName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidClassCode(data.id) &&
+        isValidClassCode(data.joinCode) &&
+        data.id == data.joinCode &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 240)) &&
+        isValidId(data.teacherId) &&
+        data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ClassEnrollment ({classId}_{studentUid})
+    function isValidClassEnrollment(data) {
+      return data.keys().hasAll([
+          'classId', 'className', 'teacherId', 'teacherName', 'studentUid', 'studentName', 'joinedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'classId', 'className', 'teacherId', 'teacherName', 'studentUid', 'studentName', 'joinedAt'
+        ]) &&
+        isValidClassCode(data.classId) &&
+        data.className is string && data.className.size() >= 1 && data.className.size() <= 100 &&
+        isValidId(data.teacherId) &&
+        data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
+        isValidId(data.studentUid) &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+        data.joinedAt is timestamp;
+    }
+
+    // Validation Blueprint: UserProfile
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'role', 'approvalStatus', 'cohortGroup', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'role', 'adminPermission', 'approvalStatus', 'cohortGroup',
+          'rejectionReason', 'approvedBy', 'dailyParagraphDate', 'dailyParagraphCount',
+          'createdAt', 'updatedAt', 'approvedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.role in ['student', 'teacher', 'admin'] &&
+        (!('adminPermission' in data) || data.adminPermission in ['teacher', 'student']) &&
+        data.approvalStatus in ['pending', 'approved', 'rejected'] &&
+        data.cohortGroup in ['treatment', 'control'] &&
+        (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 300)) &&
+        (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128)) &&
+        (!('dailyParagraphDate' in data) || (data.dailyParagraphDate is string && data.dailyParagraphDate.size() == 10 && data.dailyParagraphDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))) &&
+        (!('dailyParagraphCount' in data) || (data.dailyParagraphCount is number && data.dailyParagraphCount >= 0 && data.dailyParagraphCount <= 15)) &&
+        (!('approvedAt' in data) || (data.approvedAt is timestamp)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: EssayProject
+    function isValidEssay(data) {
+      return data.keys().hasAll([
+          'ownerId', 'studentName', 'studentId', 'cohortGroup',
+          'topicTitle', 'topicPrompt', 'topicCategory', 'status',
+          'nodes', 'edges', 'draftText', 'revisions',
+          'socraticHistory', 'educatorComments', 'preTestScore',
+          'independentRevisionCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'studentName', 'studentId', 'cohortGroup', 'stanceGroup',
+          'topicTitle', 'topicPrompt', 'topicCategory', 'status',
+          'nodes', 'edges', 'guidedMap', 'draftText', 'revisions',
+          'socraticHistory', 'educatorComments', 'rubric',
+          'preTestScore', 'postTestScore', 'independentRevisionCount',
+          'submittedAt', 'submissionNote',
+          'classGroupId', 'classGroupName', 'targetTeacherId', 'targetTeacherName',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+        data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 32 &&
+        data.cohortGroup in ['treatment', 'control'] &&
+        (!('stanceGroup' in data) || data.stanceGroup in ['agree', 'disagree', 'neutral']) &&
+        data.topicTitle is string && data.topicTitle.size() >= 1 && data.topicTitle.size() <= 160 &&
+        data.topicPrompt is string && data.topicPrompt.size() >= 1 && data.topicPrompt.size() <= 800 &&
+        data.topicCategory is string && data.topicCategory.size() >= 1 && data.topicCategory.size() <= 80 &&
+        data.status in ['in_progress', 'needs_counterargument', 'ready_for_review', 'completed'] &&
+        data.draftText is string && data.draftText.size() <= 40000 &&
+        data.nodes is list && data.nodes.size() <= 40 && (data.nodes.size() == 0 || data.nodes[0] is map) &&
+        data.edges is list && data.edges.size() <= 80 && (data.edges.size() == 0 || data.edges[0] is map) &&
+        (!('guidedMap' in data) || (
+          data.guidedMap is map &&
+          data.guidedMap.keys().hasOnly(['activeStageIndex', 'generatedByAi', 'updatedAt', 'stages']) &&
+          data.guidedMap.activeStageIndex is number && data.guidedMap.activeStageIndex >= 0 && data.guidedMap.activeStageIndex <= 6 &&
+          data.guidedMap.generatedByAi is bool &&
+          data.guidedMap.updatedAt is string && data.guidedMap.updatedAt.size() <= 64 &&
+          data.guidedMap.stages is list && data.guidedMap.stages.size() >= 1 && data.guidedMap.stages.size() <= 6 &&
+          data.guidedMap.stages[0] is map
+        )) &&
+        data.revisions is list && data.revisions.size() <= 50 && (data.revisions.size() == 0 || data.revisions[0] is map) &&
+        data.socraticHistory is list && data.socraticHistory.size() <= 50 && (data.socraticHistory.size() == 0 || data.socraticHistory[0] is map) &&
+        data.educatorComments is list && data.educatorComments.size() <= 50 && (data.educatorComments.size() == 0 || data.educatorComments[0] is map) &&
+        (!('rubric' in data) || (data.rubric is map)) &&
+        data.preTestScore is number && data.preTestScore >= 0 && data.preTestScore <= 100 &&
+        (!('postTestScore' in data) || (data.postTestScore is number && data.postTestScore >= 0 && data.postTestScore <= 100)) &&
+        data.independentRevisionCount is number && data.independentRevisionCount >= 0 && data.independentRevisionCount <= 500 &&
+        (!('submittedAt' in data) || (data.submittedAt is timestamp)) &&
+        (!('submissionNote' in data) || (data.submissionNote is string && data.submissionNote.size() <= 500)) &&
+        (!('classGroupId' in data) || isValidClassCode(data.classGroupId)) &&
+        (!('classGroupName' in data) || (data.classGroupName is string && data.classGroupName.size() <= 100)) &&
+        (!('targetTeacherId' in data) || isValidId(data.targetTeacherId)) &&
+        (!('targetTeacherName' in data) || (data.targetTeacherName is string && data.targetTeacherName.size() <= 80)) &&
+        // Invariant: unsubmitted drafts NEVER carry targetTeacherId or classGroupId
+        (data.status in ['ready_for_review', 'completed'] || (!('targetTeacherId' in data) && !('classGroupId' in data))) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ResearchTrialRecord
+    function isValidResearchTrial(data) {
+      return data.keys().hasAll([
+          'participantCode', 'cohort', 'topicCategory',
+          'preScore', 'postScore', 'thesisScore', 'evidenceScore',
+          'counterargumentScore', 'rebuttalScore', 'socraticProbesAnswered',
+          'mapNodesCreated', 'independentRevisions', 'studentAuthoredPercent', 'recordedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'participantCode', 'cohort', 'topicCategory',
+          'preScore', 'postScore', 'thesisScore', 'evidenceScore',
+          'counterargumentScore', 'rebuttalScore', 'socraticProbesAnswered',
+          'mapNodesCreated', 'independentRevisions', 'studentAuthoredPercent', 'recordedAt'
+        ]) &&
+        data.participantCode is string && data.participantCode.size() >= 1 && data.participantCode.size() <= 24 &&
+        data.cohort in ['treatment', 'control'] &&
+        data.topicCategory is string && data.topicCategory.size() >= 1 && data.topicCategory.size() <= 80 &&
+        data.preScore is number && data.preScore >= 0 && data.preScore <= 100 &&
+        data.postScore is number && data.postScore >= 0 && data.postScore <= 100 &&
+        data.thesisScore is number && data.thesisScore >= 1 && data.thesisScore <= 4 &&
+        data.evidenceScore is number && data.evidenceScore >= 1 && data.evidenceScore <= 4 &&
+        data.counterargumentScore is number && data.counterargumentScore >= 1 && data.counterargumentScore <= 4 &&
+        data.rebuttalScore is number && data.rebuttalScore >= 1 && data.rebuttalScore <= 4 &&
+        data.socraticProbesAnswered is number && data.socraticProbesAnswered >= 0 && data.socraticProbesAnswered <= 100 &&
+        data.mapNodesCreated is number && data.mapNodesCreated >= 0 && data.mapNodesCreated <= 100 &&
+        data.independentRevisions is number && data.independentRevisions >= 0 && data.independentRevisions <= 500 &&
+        data.studentAuthoredPercent is number && data.studentAuthoredPercent >= 0 && data.studentAuthoredPercent <= 100 &&
+        data.recordedAt is timestamp;
+    }
+
+    // Validation Blueprint: SecurityTelemetry
+    function isValidSecurityTelemetry(data) {
+      return data.keys().hasAll([
+          'uid', 'lastIp', 'deviceId', 'deviceLabel',
+          'accountsOnIp', 'accountsOnDevice', 'isFlagged', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'lastIp', 'deviceId', 'deviceLabel',
+          'accountsOnIp', 'accountsOnDevice', 'isFlagged', 'flagReason', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.lastIp is string && data.lastIp.size() >= 1 && data.lastIp.size() <= 64 &&
+        data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 128 &&
+        data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 120 &&
+        data.accountsOnIp is number && data.accountsOnIp >= 1 && data.accountsOnIp <= 1000 &&
+        data.accountsOnDevice is number && data.accountsOnDevice >= 1 && data.accountsOnDevice <= 1000 &&
+        data.isFlagged is bool &&
+        (!('flagReason' in data) || (data.flagReason is string && data.flagReason.size() <= 300)) &&
+        data.updatedAt is timestamp;
+    }
+
+    // Collection: /admins/{adminId} (Admin-only management)
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(adminId) &&
+        isValidRoleGrant(incoming()) &&
+        incoming().uid == adminId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    // Collection: /teachers/{teacherId} (Admin-only management; grants Educator & Research Lab priority)
+    match /teachers/{teacherId} {
+      allow get: if isSignedIn() && isValidId(teacherId) && (isOwner(teacherId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(teacherId) &&
+        isValidRoleGrant(incoming()) &&
+        incoming().uid == teacherId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(teacherId);
+    }
+
+    // Collection: /classGroups/{classId}
+    // Submission-only classroom groups (no chat, no PII). Keyed by uppercase joinCode.
+    // Students can look up a class ONLY by exact join code (get), never list/scrape all classes.
+    match /classGroups/{classId} {
+      allow get: if (isApprovedStudent() || isEducatorOrAdmin()) && isValidClassCode(classId);
+      allow list: if isSignedIn() && (
+        isAdminWithTeacherPermission() ||
+        (isTeacher() && resource.data.teacherId == request.auth.uid)
+      );
+      allow create: if canAccessEducatorFeedback() &&
+        isValidClassCode(classId) &&
+        isValidClassGroup(incoming()) &&
+        incoming().id == classId &&
+        incoming().joinCode == classId &&
+        incoming().teacherId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if canAccessEducatorFeedback() &&
+        isValidClassCode(classId) &&
+        isValidClassGroup(incoming()) &&
+        (isAdminWithTeacherPermission() || existing().teacherId == request.auth.uid) &&
+        incoming().id == existing().id &&
+        incoming().joinCode == existing().joinCode &&
+        incoming().teacherId == existing().teacherId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'teacherName', 'updatedAt']);
+      allow delete: if canAccessEducatorFeedback() &&
+        isValidClassCode(classId) &&
+        (isAdminWithTeacherPermission() || existing().teacherId == request.auth.uid);
+    }
+
+    // Collection: /classEnrollments/{enrollmentId}
+    // Verified membership keyed strictly as {classId}_{studentUid}.
+    match /classEnrollments/{enrollmentId} {
+      allow get: if isVerifiedEmail() && isValidId(enrollmentId) && (
+        isAdminWithTeacherPermission() ||
+        (resource != null && (existing().studentUid == request.auth.uid || existing().teacherId == request.auth.uid))
+      );
+      allow list: if isVerifiedEmail() && (
+        isAdminWithTeacherPermission() ||
+        resource.data.studentUid == request.auth.uid ||
+        resource.data.teacherId == request.auth.uid
+      );
+      allow create: if isVerifiedEmail() &&
+        isValidId(enrollmentId) &&
+        isValidClassEnrollment(incoming()) &&
+        (isApprovedStudent() || isEducatorOrAdmin()) &&
+        incoming().studentUid == request.auth.uid &&
+        enrollmentId == incoming().classId + '_' + request.auth.uid &&
+        incoming().joinedAt == request.time &&
+        exists(/databases/$(database)/documents/classGroups/$(incoming().classId)) &&
+        incoming().teacherId == get(/databases/$(database)/documents/classGroups/$(incoming().classId)).data.teacherId &&
+        incoming().teacherName == get(/databases/$(database)/documents/classGroups/$(incoming().classId)).data.teacherName &&
+        incoming().className == get(/databases/$(database)/documents/classGroups/$(incoming().classId)).data.name;
+      allow update: if false;
+      allow delete: if isVerifiedEmail() && isValidId(enrollmentId) && (
+        isAdminWithTeacherPermission() ||
+        existing().studentUid == request.auth.uid ||
+        existing().teacherId == request.auth.uid
+      );
+    }
+
+    // Collection: /users/{userId} (PII Isolated: owner or admin only; teachers cannot list PII)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner(userId) &&
+            incoming().email == request.auth.token.email &&
+            incoming().role == 'student' &&
+            incoming().approvalStatus == 'pending' &&
+            !('adminPermission' in incoming()) &&
+            !('approvedBy' in incoming()) &&
+            !('approvedAt' in incoming()) &&
+            !('rejectionReason' in incoming())
+          ) ||
+          isAdmin()
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isOwner(userId) &&
+            isVerifiedEmail() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'dailyParagraphDate', 'dailyParagraphCount', 'updatedAt'
+            ]) &&
+            (!('dailyParagraphDate' in existing()) || ('dailyParagraphDate' in incoming() && incoming().dailyParagraphDate >= existing().dailyParagraphDate)) &&
+            (!('dailyParagraphCount' in existing()) || ('dailyParagraphCount' in incoming())) &&
+            (!('dailyParagraphDate' in incoming()) || !('dailyParagraphCount' in incoming()) || (
+              ('dailyParagraphDate' in existing()) && existing().dailyParagraphDate == incoming().dailyParagraphDate
+                ? (!('dailyParagraphCount' in existing()) || incoming().dailyParagraphCount >= existing().dailyParagraphCount)
+                : true
+            ))
+          ) ||
+          isAdmin()
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Collection: /essays/{essayId}
+    // Privacy & Class-Group Routing Guarantee:
+    // 1. Admins AND Teachers CANNOT read, list, update, or delete unsubmitted student drafts.
+    // 2. Teachers can ONLY read, list, comment on, and grade essays explicitly submitted to THEIR OWN class group
+    //    (targetTeacherId == request.auth.uid). They cannot see submissions sent to other teachers.
+    // 3. Students can only submit to a class group they have joined in /classEnrollments.
+    match /essays/{essayId} {
+      allow get: if isSignedIn() && isValidId(essayId) && (
+        (isAdminWithTeacherPermission() && (existing().ownerId == request.auth.uid || isSubmittedForTeacherReview(existing()))) ||
+        (isAdmin() && existing().ownerId == request.auth.uid) ||
+        (isTeacher() && (existing().ownerId == request.auth.uid || isAssignedTeacherSubmission(existing()))) ||
+        (isApprovedStudent() && existing().ownerId == request.auth.uid)
+      );
+
+      allow list: if isSignedIn() && (
+        (isAdminWithTeacherPermission() && (resource.data.ownerId == request.auth.uid || resource.data.status in ['ready_for_review', 'completed'])) ||
+        (isAdmin() && resource.data.ownerId == request.auth.uid) ||
+        (isTeacher() && (resource.data.ownerId == request.auth.uid || resource.data.targetTeacherId == request.auth.uid)) ||
+        (isVerifiedEmail() && resource.data.ownerId == request.auth.uid)
+      );
+
+      allow create: if isSignedIn() &&
+        isValidId(essayId) &&
+        isValidEssay(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          isEducatorOrAdmin() ||
+          (
+            isApprovedStudent() &&
+            incoming().status != 'completed' &&
+            !('rubric' in incoming()) &&
+            !('postTestScore' in incoming()) &&
+            !('submittedAt' in incoming()) &&
+            !('submissionNote' in incoming()) &&
+            !('classGroupId' in incoming()) &&
+            !('targetTeacherId' in incoming())
+          )
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(essayId) &&
+        isValidEssay(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            isAdminWithTeacherPermission() &&
+            (existing().ownerId == request.auth.uid || isSubmittedForTeacherReview(existing()))
+          ) ||
+          (
+            isAdmin() &&
+            existing().ownerId == request.auth.uid
+          ) ||
+          (
+            isTeacher() &&
+            (
+              existing().ownerId == request.auth.uid ||
+              (
+                isAssignedTeacherSubmission(existing()) &&
+                incoming().status in ['ready_for_review', 'completed'] &&
+                'targetTeacherId' in incoming() &&
+                incoming().targetTeacherId == existing().targetTeacherId &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'educatorComments', 'rubric', 'postTestScore', 'status', 'updatedAt'
+                ])
+              )
+            )
+          ) ||
+          (
+            isApprovedStudent() &&
+            existing().ownerId == request.auth.uid &&
+            existing().status != 'completed' &&
+            incoming().status != 'completed' &&
+            (!('submittedAt' in incoming()) || incoming().submittedAt == request.time || ('submittedAt' in existing() && incoming().submittedAt == existing().submittedAt)) &&
+            (
+              incoming().status != 'ready_for_review' ||
+              (
+                'stanceGroup' in incoming() &&
+                incoming().stanceGroup in ['agree', 'disagree', 'neutral'] &&
+                (existing().status != 'ready_for_review' || ('stanceGroup' in existing() && incoming().stanceGroup == existing().stanceGroup)) &&
+                'classGroupId' in incoming() &&
+                'targetTeacherId' in incoming() &&
+                exists(/databases/$(database)/documents/classEnrollments/$(incoming().classGroupId + '_' + request.auth.uid)) &&
+                get(/databases/$(database)/documents/classEnrollments/$(incoming().classGroupId + '_' + request.auth.uid)).data.teacherId == incoming().targetTeacherId
+              )
+            ) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'topicTitle', 'topicPrompt', 'topicCategory', 'cohortGroup', 'stanceGroup', 'status',
+              'nodes', 'edges', 'guidedMap', 'draftText', 'revisions', 'socraticHistory',
+              'educatorComments', 'independentRevisionCount',
+              'submittedAt', 'submissionNote',
+              'classGroupId', 'classGroupName', 'targetTeacherId', 'targetTeacherName',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isSignedIn() && isValidId(essayId) && (
+        (isAdminWithTeacherPermission() && (existing().ownerId == request.auth.uid || isSubmittedForTeacherReview(existing()))) ||
+        (isAdmin() && existing().ownerId == request.auth.uid) ||
+        (isTeacher() && existing().ownerId == request.auth.uid) ||
+        (isApprovedStudent() && existing().ownerId == request.auth.uid && existing().status != 'completed')
+      );
+    }
+
+    // Collection: /researchTrials/{trialId} (Teachers & Admins can view, log, and sync research data; Admin-only delete)
+    match /researchTrials/{trialId} {
+      allow get: if isEducatorOrAdmin() && isValidId(trialId);
+      allow list: if isEducatorOrAdmin();
+      allow create: if isEducatorOrAdmin() &&
+        isValidId(trialId) &&
+        isValidResearchTrial(incoming()) &&
+        incoming().recordedAt == request.time;
+      allow update: if isEducatorOrAdmin() &&
+        isValidId(trialId) &&
+        isValidResearchTrial(incoming()) &&
+        incoming().recordedAt == existing().recordedAt;
+      allow delete: if isAdmin() && isValidId(trialId);
+    }
+
+    // Collection: /securityTelemetry/{userId} (IP & Device Tracking: owner or admin only)
+    match /securityTelemetry/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidSecurityTelemetry(incoming()) &&
+        incoming().uid == userId &&
+        incoming().updatedAt == request.time &&
+        (isOwner(userId) || isAdmin());
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidSecurityTelemetry(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastIp', 'deviceId', 'deviceLabel', 'accountsOnIp',
+              'accountsOnDevice', 'isFlagged', 'flagReason', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+  }
+}
