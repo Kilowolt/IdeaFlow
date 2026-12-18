@@ -1,10 +1,10 @@
 import React from 'react';
 
-export const FloatingNeonBackdrop: React.FC = () => {
+export const FloatingNeonBackdrop: React.FC = React.memo(() => {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden [contain:strict]"
     >
       {/* Lưới mảnh dịu mắt sắc biển & lá */}
       <div
@@ -97,4 +97,4 @@ export const FloatingNeonBackdrop: React.FC = () => {
       <div className="animate-float-reverse absolute top-1/4 right-[18%] hidden h-24 w-1.5 rounded-full bg-gradient-to-b from-[#559E72]/65 to-transparent lg:block" />
     </div>
   );
-};
+});

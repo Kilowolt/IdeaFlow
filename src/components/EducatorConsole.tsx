@@ -36,7 +36,7 @@ import {
   type StanceGroup,
 } from '../types.ts';
 import { auth } from '../firebase.ts';
-import { getOrCreateClientDeviceId } from '../services/securityService.ts';
+import { postAiJson } from '../services/aiClient.ts';
 import { RoleTitleBadge } from './RoleTitleBadge.tsx';
 import { ZoomedBoxModal } from './ZoomedBoxModal.tsx';
 
@@ -130,23 +130,23 @@ const RUBRIC_CRITERIA: Array<{
 }> = [
   {
     key: 'thesisClarity',
-    label: 'Tính rõ ràng & sắc bén của Luận điểm chính',
-    descriptor: 'Xác lập quan điểm xã hội có điều kiện rõ ràng thay vì nhận định chung chung.',
+    label: 'Luận điểm chính',
+    descriptor: 'Quan điểm rõ ràng, đúng trọng tâm đề bài.',
   },
   {
     key: 'causalReasoning',
-    label: 'Lập luận nhân quả & Cầu nối logic',
-    descriptor: 'Giải thích mạch lạc vì sao dẫn chứng thực tiễn chứng minh được cho luận cứ.',
+    label: 'Lập luận logic',
+    descriptor: 'Giải thích mạch lạc, kết nối chặt dẫn chứng với luận cứ.',
   },
   {
     key: 'evidenceIntegration',
-    label: 'Tích hợp Dẫn chứng thực tiễn',
-    descriptor: 'Sử dụng số liệu, sự kiện xã hội hoặc trường hợp nghiên cứu có thể kiểm chứng.',
+    label: 'Dẫn chứng thực tiễn',
+    descriptor: 'Dẫn chứng cụ thể, đáng tin cậy và sát ý.',
   },
   {
     key: 'counterargumentDepth',
-    label: 'Chiều sâu Phản biện & Bác bỏ',
-    descriptor: 'Đối thoại công tâm với góc nhìn trái chiều và đưa ra giải pháp tổng hợp hợp lý.',
+    label: 'Phản biện & Bác bỏ',
+    descriptor: 'Có góc nhìn trái chiều và phản hồi thuyết phục.',
   },
 ];
 
@@ -449,38 +449,33 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
   };
 
   const handleGeneratePreReview = async () => {
-    if (!selectedProject) return;
+    if (!selectedProject || preReviewLoading) return;
     setPreReviewLoading(true);
     setPreReviewError(null);
     try {
-      const token = await auth.currentUser?.getIdToken();
-      const deviceId = await getOrCreateClientDeviceId();
-      const res = await fetch('/api/ai/evaluate-draft', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-device-id': deviceId,
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
+      const data = await postAiJson<{
+        evaluation?: {
+          suggestedRubric: typeof rubricScores;
+          educatorBrief: string;
+          stanceCheck?: StanceCheckResult;
+        };
+      }>(
+        '/api/ai/evaluate-draft',
+        {
           topicPrompt: selectedProject.topicPrompt,
           nodes: selectedProject.nodes,
           draftText: selectedProject.draftText,
           revisionCount: selectedProject.independentRevisionCount,
           socraticCount: selectedProject.socraticHistory.length,
           stanceGroup: selectedProject.stanceGroup,
-        }),
-      });
-      const data = (await res.json()) as {
-        evaluation?: {
-          suggestedRubric: typeof rubricScores;
-          educatorBrief: string;
-          stanceCheck?: StanceCheckResult;
-        };
-        error?: string;
-      };
-      if (!res.ok || !data.evaluation) {
-        throw new Error(data.error || 'Không thể tạo tóm tắt đánh giá sơ bộ.');
+        },
+        {
+          getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+          fallbackErrorMessage: 'Không thể tạo tóm tắt đánh giá sơ bộ.',
+        }
+      );
+      if (!data.evaluation) {
+        throw new Error('Không thể tạo tóm tắt đánh giá sơ bộ.');
       }
       setPreReviewBrief(data.evaluation.educatorBrief);
       setPreReviewStanceCheck(data.evaluation.stanceCheck ?? null);
@@ -532,14 +527,14 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
             <RoleTitleBadge role={isAdmin ? 'admin' : 'teacher'} />
           </div>
           <h1 className="font-display text-2xl font-semibold text-[#12262B]">
-            Phản hồi &amp; Chấm bài Học sinh
+            Chấm bài &amp; Phản hồi
           </h1>
           <p className="mt-1 flex items-center gap-1.5 text-xs text-[#435D64]">
             <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#2E6B4B]" />
             <span>
               {isAdmin
-                ? 'Chỉ hiển thị bài viết và Bản đồ học sinh đã nộp. Bài nháp luôn riêng tư.'
-                : 'Chỉ hiển thị bài học sinh đã nộp vào Nhóm Lớp của thầy/cô.'}
+                ? 'Hiển thị các bài học sinh đã nộp.'
+                : 'Hiển thị bài đã nộp vào lớp của thầy/cô.'}
             </span>
           </p>
         </div>
@@ -552,7 +547,7 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
               onChange={(e) => setFilterClassId(e.target.value)}
               className="rounded-lg border border-[#A5CBD6] bg-white px-3 py-1.5 text-xs font-medium text-[#172B30] focus:border-[#2E7D96] focus:outline-none"
             >
-              <option value="all">Tất cả Nhóm Lớp ({projects.length})</option>
+              <option value="all">Tất cả lớp ({projects.length})</option>
               {classGroups.map((group) => (
                 <option key={group.id} value={group.id}>
                   {group.name} ({submissionCountByClass[group.id] || 0})
@@ -567,10 +562,10 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
             onChange={(e) => setFilterStance(e.target.value as 'all' | StanceGroup)}
             className="rounded-lg border border-[#A5CBD6] bg-white px-3 py-1.5 text-xs font-medium text-[#172B30] focus:border-[#2E7D96] focus:outline-none"
           >
-            <option value="all">Tất cả quan điểm</option>
-            <option value="agree">Nhóm Đồng tình</option>
-            <option value="disagree">Nhóm Phản đối</option>
-            <option value="neutral">Nhóm Trung lập</option>
+            <option value="all">Mọi quan điểm</option>
+            <option value="agree">Đồng tình</option>
+            <option value="disagree">Phản đối</option>
+            <option value="neutral">Trung lập</option>
           </select>
 
           <div className="relative">
@@ -579,7 +574,7 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm học sinh, lớp hoặc đề tài..."
+              placeholder="Tìm học sinh, lớp, đề tài..."
               className="rounded-lg border border-[#A5CBD6] bg-white py-1.5 pr-3 pl-9 text-sm text-[#172B30] placeholder:text-[#86A0A7] focus:border-[#2E7D96] focus:outline-none"
             />
           </div>
@@ -587,7 +582,7 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
           <div className="flex items-center gap-1 rounded-lg border border-[#B7D4DB] bg-[#E3F0F2] p-1">
             {(
               [
-                { id: 'all', label: `Tất cả bài nộp (${projects.length})` },
+                { id: 'all', label: `Tất cả (${projects.length})` },
                 { id: 'ready_for_review', label: `Chờ chấm (${awaitingCount})` },
                 { id: 'completed', label: `Đã chấm (${completedCount})` },
               ] as const
@@ -619,11 +614,11 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
               </div>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                 <h2 className="font-display font-semibold text-[#12262B]">
-                  Nhóm Lớp ({classGroups.length} lớp · {enrollments.length} HS)
+                  Lớp học ({classGroups.length} lớp · {enrollments.length} HS)
                 </h2>
-                <span className="text-[#4B646B]">
-                  Tạo mã lớp để học sinh nộp bài riêng cho thầy/cô
-                </span>
+                {classGroups.length === 0 && (
+                  <span className="text-[#4B646B]">Tạo mã lớp để học sinh nộp bài</span>
+                )}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -748,8 +743,8 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
                 )}
 
                 {classGroups.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-[#B7D4DB] bg-[#F7FBFA] px-4 py-5 text-center text-xs text-[#4B646B]">
-                    Thầy/cô chưa có Nhóm Lớp nào. Hãy nhấn <strong>&ldquo;Tạo Nhóm Lớp Mới&rdquo;</strong> để sinh mã lớp và gửi cho học sinh tham gia nộp bài.
+                  <div className="rounded-lg border border-dashed border-[#B7D4DB] bg-[#F7FBFA] px-4 py-4 text-center text-xs text-[#4B646B]">
+                    Chưa có lớp nào. Nhấn <strong>Tạo lớp mới</strong> để lấy mã gửi cho học sinh.
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
@@ -923,10 +918,10 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
         <div className="mx-auto max-w-xl rounded-xl border border-[#B7D4DB] bg-white p-8 text-center shadow-xs">
           <ShieldCheck className="mx-auto h-7 w-7 text-[#2E7D96]" />
           <h2 className="mt-2.5 font-display text-lg font-semibold text-[#12262B]">
-            Chưa có bài nộp nào
+            Chưa có bài nộp
           </h2>
-          <p className="mt-1.5 text-xs leading-relaxed text-[#435D64]">
-            Tạo <strong>Nhóm Lớp</strong> ở phía trên và gửi <strong>Mã lớp</strong> cho học sinh. Khi học sinh nộp bài, bài viết và Bản đồ sẽ hiển thị ngay tại đây.
+          <p className="mt-1 text-xs text-[#435D64]">
+            Tạo lớp ở trên và gửi mã lớp cho học sinh để nhận bài tại đây.
           </p>
         </div>
       ) : (
@@ -1135,7 +1130,7 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
                 <div className="mt-5">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <h3 className="text-xs font-semibold text-[#1C5D73]">
-                      Bản đồ Lập luận (Mindmap) Học sinh đã nộp ({selectedProject.nodes.length} nút · {selectedProject.edges.length} liên kết · Nhấn nút để xem chi tiết)
+                      Sơ đồ lập luận ({selectedProject.nodes.length} nút · {selectedProject.edges.length} liên kết)
                     </h3>
                     <div className="flex items-center gap-1 rounded-lg border border-[#B7D4DB] bg-[#E3F0F2] p-0.5">
                       <button
@@ -1148,7 +1143,7 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
                         }`}
                       >
                         <GitBranch className="h-3 w-3" />
-                        Sơ đồ Mindmap
+                        Sơ đồ
                       </button>
                       <button
                         type="button"
@@ -1160,7 +1155,7 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
                         }`}
                       >
                         <LayoutGrid className="h-3 w-3" />
-                        Danh sách nút
+                        Danh sách
                       </button>
                     </div>
                   </div>
@@ -1328,7 +1323,7 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
                 {/* Sản phẩm Bài viết */}
                 <div className="mt-6 border-t border-[#DCEBED] pt-5">
                   <h3 className="text-xs font-semibold text-[#2E6B4B]">
-                    Sản phẩm Bài viết Nghị luận của Học sinh ({paragraphs.length} đoạn)
+                    Bài viết ({paragraphs.length} đoạn)
                   </h3>
                   {paragraphs.length === 0 ? (
                     <p className="mt-2 text-sm text-[#59747B]">Học sinh chưa viết đoạn văn nào.</p>
@@ -1350,7 +1345,7 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
               {/* Khung gửi nhận xét thời gian thực */}
               <div className="rounded-xl border border-[#A3CEB2] bg-white p-6 shadow-[0_8px_24px_rgba(74,147,105,0.08)]">
                 <h3 className="font-display text-lg font-semibold text-[#12262B]">
-                  Phản hồi Trực tiếp cho Học sinh
+                  Nhận xét cho học sinh
                 </h3>
                 <form onSubmit={handlePostComment} className="mt-3 space-y-3">
                   <div className="flex flex-wrap items-center gap-3">
@@ -1368,9 +1363,9 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
                       }}
                       className="rounded-lg border border-[#A5CBD6] bg-[#F9FCFC] px-3 py-1.5 text-xs font-medium text-[#172B30] focus:border-[#2E7D96] focus:outline-none"
                     >
-                      <option value="general">Nhận xét chung toàn bài</option>
-                      <option value="paragraph">Gắn vào đoạn văn cụ thể</option>
-                      <option value="node">Gắn vào nút bản đồ</option>
+                      <option value="general">Toàn bài</option>
+                      <option value="paragraph">Theo đoạn văn</option>
+                      <option value="node">Theo nút sơ đồ</option>
                     </select>
 
                     {commentTarget === 'paragraph' && paragraphs.length > 0 && (
@@ -1408,7 +1403,7 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
                     rows={2}
                     value={commentText}
                     onChange={(e) => setCommentText(e.target.value)}
-                    placeholder="Nhập góp ý phân tích hoặc câu hỏi mở giúp học sinh tự nâng cấp lập luận..."
+                    placeholder="Viết nhận xét hoặc câu hỏi gợi mở cho học sinh..."
                     className="w-full rounded-lg border border-[#A5CBD6] bg-[#F9FCFC] px-3 py-2 text-sm text-[#172B30] placeholder:text-[#86A0A7] focus:border-[#2E7D96] focus:outline-none"
                   />
 
@@ -1419,7 +1414,7 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
                       className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#2E7D96] to-[#4A9369] px-4 py-2 text-xs font-semibold text-white shadow-xs transition-all hover:brightness-105 disabled:opacity-50"
                     >
                       <MessageSquarePlus className="h-3.5 w-3.5" />
-                      {postingComment ? 'Đang gửi...' : 'Gửi nhận xét cho học sinh'}
+                      {postingComment ? 'Đang gửi...' : 'Gửi nhận xét'}
                     </button>
                   </div>
                 </form>
@@ -1492,10 +1487,10 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
                 <div className="flex items-center justify-between border-b border-[#DCEBED] pb-3">
                   <div>
                     <h3 className="font-display text-lg font-semibold text-[#12262B]">
-                      Đánh giá theo Thang Rubric Nghị luận Xã hội
+                      Chấm điểm Rubric
                     </h3>
                     <p className="text-xs text-[#4B646B]">
-                      Khi lưu đánh giá, kết quả sẽ gửi ngay về Góc Học Sinh và đồng bộ sang Phòng Nghiên cứu Khoa học.
+                      Kết quả sẽ gửi ngay về bài học sinh sau khi lưu.
                     </p>
                   </div>
                   <div className="font-mono text-lg font-bold text-[#2E6B4B] tabular-nums">
@@ -1548,14 +1543,14 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
 
                 <div className="mt-4">
                   <label htmlFor="rubric-summary" className="block text-xs font-semibold text-[#1C5D73]">
-                    Nhận xét Tổng kết Đánh giá
+                    Nhận xét chung
                   </label>
                   <textarea
                     id="rubric-summary"
                     rows={2}
                     value={summaryNote}
                     onChange={(e) => setSummaryNote(e.target.value)}
-                    placeholder="Phân tích điểm mạnh, điểm cần cải thiện về lập luận và gợi ý hướng rèn luyện tiếp theo cho học sinh..."
+                    placeholder="Điểm mạnh và điểm cần cải thiện..."
                     className="mt-1.5 w-full rounded-lg border border-[#A5CBD6] bg-[#F9FCFC] px-3 py-2 text-sm text-[#172B30] placeholder:text-[#86A0A7] focus:border-[#2E7D96] focus:outline-none"
                   />
                 </div>
@@ -1569,11 +1564,11 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
                   {rubricSavedNotice ? (
                     <span className="text-xs font-semibold text-[#2E6B4B]">
-                      Đã lưu điểm Rubric, trả kết quả cho học sinh và đồng bộ Nghiên cứu Khoa học.
+                      Đã lưu điểm và gửi kết quả cho học sinh.
                     </span>
                   ) : (
                     <span className="text-xs text-[#59747B]">
-                      Thang điểm: 1 Mới hình thành · 2 Đang phát triển · 3 Đạt yêu cầu · 4 Xuất sắc
+                      1: Chưa đạt · 2: Cần cố gắng · 3: Đạt · 4: Tốt
                     </span>
                   )}
                   <button
@@ -1581,7 +1576,7 @@ export const EducatorConsole: React.FC<EducatorConsoleProps> = ({
                     disabled={savingRubric}
                     className="rounded-lg bg-gradient-to-r from-[#2E7D96] to-[#4A9369] px-5 py-2 text-xs font-semibold text-white shadow-xs transition-all hover:brightness-105 disabled:opacity-60"
                   >
-                    {savingRubric ? 'Đang lưu...' : 'Chốt điểm Rubric & Gửi học sinh'}
+                    {savingRubric ? 'Đang lưu...' : 'Chốt điểm & Gửi'}
                   </button>
                 </div>
               </form>

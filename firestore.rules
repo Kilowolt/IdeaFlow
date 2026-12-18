@@ -16,6 +16,10 @@ service cloud.firestore {
       return code is string && code.size() >= 4 && code.size() <= 32 && code.matches('^[A-Z0-9\\-]+$');
     }
 
+    function isValidSkillCode(code) {
+      return code is string && code.size() >= 5 && code.size() <= 6 && code.matches('^KN-[0-9]{2,3}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -49,12 +53,8 @@ service cloud.firestore {
     }
 
     function isAdminWithTeacherPermission() {
-      return isAdmin() && (
-        exists(/databases/$(database)/documents/teachers/$(request.auth.uid)) ||
-        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
-        !('adminPermission' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.adminPermission == 'teacher'
-      );
+      return isAdmin() &&
+        !exists(/databases/$(database)/documents/adminStudentModes/$(request.auth.uid));
     }
 
     function canAccessEducatorFeedback() {
@@ -165,7 +165,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'ownerId', 'studentName', 'studentId', 'cohortGroup', 'stanceGroup',
           'topicTitle', 'topicPrompt', 'topicCategory', 'status',
-          'nodes', 'edges', 'guidedMap', 'draftText', 'revisions',
+          'nodes', 'edges', 'guidedMap', 'practiceSession', 'draftText', 'revisions',
           'socraticHistory', 'educatorComments', 'rubric',
           'preTestScore', 'postTestScore', 'independentRevisionCount',
           'submittedAt', 'submissionNote',
@@ -186,12 +186,33 @@ service cloud.firestore {
         data.edges is list && data.edges.size() <= 80 && (data.edges.size() == 0 || data.edges[0] is map) &&
         (!('guidedMap' in data) || (
           data.guidedMap is map &&
-          data.guidedMap.keys().hasOnly(['activeStageIndex', 'generatedByAi', 'updatedAt', 'stages']) &&
-          data.guidedMap.activeStageIndex is number && data.guidedMap.activeStageIndex >= 0 && data.guidedMap.activeStageIndex <= 6 &&
+          data.guidedMap.keys().hasOnly(['schemaVersion', 'activeStageIndex', 'generatedByAi', 'updatedAt', 'stages']) &&
+          (!('schemaVersion' in data.guidedMap) || (data.guidedMap.schemaVersion is number && data.guidedMap.schemaVersion >= 1 && data.guidedMap.schemaVersion <= 10)) &&
+          data.guidedMap.activeStageIndex is number && data.guidedMap.activeStageIndex >= 0 && data.guidedMap.activeStageIndex <= 9 &&
           data.guidedMap.generatedByAi is bool &&
           data.guidedMap.updatedAt is string && data.guidedMap.updatedAt.size() <= 64 &&
-          data.guidedMap.stages is list && data.guidedMap.stages.size() >= 1 && data.guidedMap.stages.size() <= 6 &&
+          data.guidedMap.stages is list && data.guidedMap.stages.size() >= 1 && data.guidedMap.stages.size() <= 10 &&
           data.guidedMap.stages[0] is map
+        )) &&
+        (!('practiceSession' in data) || (
+          data.practiceSession is map &&
+          data.practiceSession.keys().hasOnly([
+            'topicPromptInput', 'currentPhase', 'problemAnalysis', 'diagnosticQuiz',
+            'studentRestatement', 'stage1Completed', 'branches', 'activeBranchId',
+            'savedIdeas', 'updatedAt'
+          ]) &&
+          data.practiceSession.topicPromptInput is string && data.practiceSession.topicPromptInput.size() <= 1000 &&
+          data.practiceSession.currentPhase is number && data.practiceSession.currentPhase >= 1 && data.practiceSession.currentPhase <= 3 &&
+          (!('problemAnalysis' in data.practiceSession) || data.practiceSession.problemAnalysis is map) &&
+          data.practiceSession.diagnosticQuiz is list && data.practiceSession.diagnosticQuiz.size() <= 6 &&
+          (data.practiceSession.diagnosticQuiz.size() == 0 || data.practiceSession.diagnosticQuiz[0] is map) &&
+          data.practiceSession.studentRestatement is string && data.practiceSession.studentRestatement.size() <= 2000 &&
+          data.practiceSession.stage1Completed is bool &&
+          data.practiceSession.branches is list && data.practiceSession.branches.size() <= 10 &&
+          (data.practiceSession.branches.size() == 0 || data.practiceSession.branches[0] is map) &&
+          (!('activeBranchId' in data.practiceSession) || data.practiceSession.activeBranchId == null || (data.practiceSession.activeBranchId is string && data.practiceSession.activeBranchId.size() <= 128)) &&
+          (!('savedIdeas' in data.practiceSession) || (data.practiceSession.savedIdeas is list && data.practiceSession.savedIdeas.size() <= 40 && (data.practiceSession.savedIdeas.size() == 0 || data.practiceSession.savedIdeas[0] is map))) &&
+          data.practiceSession.updatedAt is string && data.practiceSession.updatedAt.size() <= 64
         )) &&
         data.revisions is list && data.revisions.size() <= 50 && (data.revisions.size() == 0 || data.revisions[0] is map) &&
         data.socraticHistory is list && data.socraticHistory.size() <= 50 && (data.socraticHistory.size() == 0 || data.socraticHistory[0] is map) &&
@@ -242,24 +263,31 @@ service cloud.firestore {
         data.recordedAt is timestamp;
     }
 
-    // Validation Blueprint: SecurityTelemetry
-    function isValidSecurityTelemetry(data) {
+    // Validation Blueprint: KnowledgeCard (canonical knowledge tagged with skillCode)
+    function isValidKnowledgeCard(data) {
       return data.keys().hasAll([
-          'uid', 'lastIp', 'deviceId', 'deviceLabel',
-          'accountsOnIp', 'accountsOnDevice', 'isFlagged', 'updatedAt'
+          'skillCode', 'branch', 'title', 'summary', 'coreRule', 'status',
+          'createdBy', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'uid', 'lastIp', 'deviceId', 'deviceLabel',
-          'accountsOnIp', 'accountsOnDevice', 'isFlagged', 'flagReason', 'updatedAt'
+          'skillCode', 'branch', 'title', 'summary', 'coreRule', 'example', 'commonMistake',
+          'status', 'approvedBy', 'approvedByName', 'approvedAt',
+          'createdBy', 'createdByName', 'createdAt', 'updatedAt'
         ]) &&
-        isValidId(data.uid) &&
-        data.lastIp is string && data.lastIp.size() >= 1 && data.lastIp.size() <= 64 &&
-        data.deviceId is string && data.deviceId.size() >= 1 && data.deviceId.size() <= 128 &&
-        data.deviceLabel is string && data.deviceLabel.size() >= 1 && data.deviceLabel.size() <= 120 &&
-        data.accountsOnIp is number && data.accountsOnIp >= 1 && data.accountsOnIp <= 1000 &&
-        data.accountsOnDevice is number && data.accountsOnDevice >= 1 && data.accountsOnDevice <= 1000 &&
-        data.isFlagged is bool &&
-        (!('flagReason' in data) || (data.flagReason is string && data.flagReason.size() <= 300)) &&
+        isValidSkillCode(data.skillCode) &&
+        data.branch in ['khai_niem', 'dang_bai', 'cau_truc', 'yeu_cau', 'thao_tac', 'bo_tro'] &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 300 &&
+        data.coreRule is string && data.coreRule.size() >= 5 && data.coreRule.size() <= 1500 &&
+        (!('example' in data) || (data.example is string && data.example.size() <= 1000)) &&
+        (!('commonMistake' in data) || (data.commonMistake is string && data.commonMistake.size() <= 800)) &&
+        data.status in ['approved', 'draft'] &&
+        (!('approvedBy' in data) || isValidId(data.approvedBy)) &&
+        (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 80)) &&
+        (!('approvedAt' in data) || (data.approvedAt is timestamp)) &&
+        isValidId(data.createdBy) &&
+        (!('createdByName' in data) || (data.createdByName is string && data.createdByName.size() <= 80)) &&
+        data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
@@ -287,6 +315,19 @@ service cloud.firestore {
         incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isAdmin() && isValidId(teacherId);
+    }
+
+    // Collection: /adminStudentModes/{adminId} (Admin-only marker indicating student-mode permission)
+    match /adminStudentModes/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(adminId) &&
+        isValidRoleGrant(incoming()) &&
+        incoming().uid == adminId &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adminId);
     }
 
     // Collection: /classGroups/{classId}
@@ -420,7 +461,11 @@ service cloud.firestore {
       );
 
       allow list: if isSignedIn() && (
-        (isAdminWithTeacherPermission() && (resource.data.ownerId == request.auth.uid || resource.data.status in ['ready_for_review', 'completed'])) ||
+        (isAdminWithTeacherPermission() && (
+          resource.data.ownerId == request.auth.uid ||
+          resource.data.status == 'ready_for_review' ||
+          resource.data.status == 'completed'
+        )) ||
         (isAdmin() && resource.data.ownerId == request.auth.uid) ||
         (isTeacher() && (resource.data.ownerId == request.auth.uid || resource.data.targetTeacherId == request.auth.uid)) ||
         (isVerifiedEmail() && resource.data.ownerId == request.auth.uid)
@@ -496,7 +541,7 @@ service cloud.firestore {
             ) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'topicTitle', 'topicPrompt', 'topicCategory', 'cohortGroup', 'stanceGroup', 'status',
-              'nodes', 'edges', 'guidedMap', 'draftText', 'revisions', 'socraticHistory',
+              'nodes', 'edges', 'guidedMap', 'practiceSession', 'draftText', 'revisions', 'socraticHistory',
               'educatorComments', 'independentRevisionCount',
               'submittedAt', 'submissionNote',
               'classGroupId', 'classGroupName', 'targetTeacherId', 'targetTeacherName',
@@ -528,32 +573,74 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(trialId);
     }
 
-    // Collection: /securityTelemetry/{userId} (IP & Device Tracking: owner or admin only)
+    // Collection: /securityTelemetry/{userId}
+    // Hardened: readable by owner or admin; ALL client SDK writes are denied so users can NEVER tamper with flags or counts.
     match /securityTelemetry/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isSignedIn() &&
-        isValidId(userId) &&
-        isValidSecurityTelemetry(incoming()) &&
-        incoming().uid == userId &&
-        incoming().updatedAt == request.time &&
-        (isOwner(userId) || isAdmin());
-      allow update: if isSignedIn() &&
-        isValidId(userId) &&
-        isValidSecurityTelemetry(incoming()) &&
-        incoming().uid == existing().uid &&
+      allow create: if false;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Collection: /securityEvents/{eventId}
+    // Immutable security audit logs: strictly restricted to authorized administrators for reads; zero client SDK writes.
+    match /securityEvents/{eventId} {
+      allow get: if isAdmin() && isValidId(eventId);
+      allow list: if isAdmin();
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Collection: /securityRiskProfiles/{userId}
+    // Server-computed risk scores: prevents ordinary users from modifying their own risk scores or step-up state.
+    match /securityRiskProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if false;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Collection: /securityCounters/{counterId}
+    // Internal server-side atomic velocity and rate-limit buckets: zero client SDK access.
+    match /securityCounters/{counterId} {
+      allow read, write: if false;
+    }
+
+    // Collection: /knowledgeCards/{cardId}
+    // Canonical KnowledgeMap cards: students can ONLY read approved cards; Teachers & Admins curate and approve.
+    match /knowledgeCards/{cardId} {
+      allow get: if isSignedIn() && isValidId(cardId) && (
+        isEducatorOrAdmin() ||
+        (isApprovedStudent() && existing().status == 'approved')
+      );
+      allow list: if isSignedIn() && (
+        isEducatorOrAdmin() ||
+        (isApprovedStudent() && resource.data.status == 'approved')
+      );
+      allow create: if isEducatorOrAdmin() &&
+        isValidId(cardId) &&
+        isValidKnowledgeCard(incoming()) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (
-          isAdmin() ||
-          (
-            isOwner(userId) &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'lastIp', 'deviceId', 'deviceLabel', 'accountsOnIp',
-              'accountsOnDevice', 'isFlagged', 'flagReason', 'updatedAt'
-            ])
-          )
+          incoming().status != 'approved' ||
+          ('approvedBy' in incoming() && incoming().approvedBy == request.auth.uid && 'approvedAt' in incoming() && incoming().approvedAt == request.time)
         );
-      allow delete: if isAdmin() && isValidId(userId);
+      allow update: if isEducatorOrAdmin() &&
+        isValidId(cardId) &&
+        isValidKnowledgeCard(incoming()) &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().status != 'approved' ||
+          ('approvedBy' in incoming() && 'approvedAt' in incoming())
+        );
+      allow delete: if isEducatorOrAdmin() && isValidId(cardId);
     }
   }
 }

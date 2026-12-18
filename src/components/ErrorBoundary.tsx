@@ -3,7 +3,14 @@ import { AlertTriangle, RefreshCw } from 'lucide-react';
 
 interface ErrorBoundaryState {
   hasError: boolean;
+  isChunkLoadError: boolean;
   message: string;
+}
+
+function isModuleLoadError(message: string): boolean {
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk|ChunkLoadError|error loading dynamically imported module/i.test(
+    message
+  );
 }
 
 export class ErrorBoundary extends React.Component<
@@ -12,20 +19,34 @@ export class ErrorBoundary extends React.Component<
 > {
   constructor(props: { children: React.ReactNode }) {
     super(props);
-    this.state = { hasError: false, message: '' };
+    this.state = { hasError: false, isChunkLoadError: false, message: '' };
   }
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
-    let readable = error.message || 'Đã xảy ra lỗi không mong muốn.';
+    const rawMessage = error.message || 'Đã xảy ra lỗi không mong muốn.';
+    if (isModuleLoadError(rawMessage)) {
+      return {
+        hasError: true,
+        isChunkLoadError: true,
+        message:
+          'Một thành phần giao diện tạm thời chưa tải được do kết nối gián đoạn hoặc ứng dụng vừa cập nhật. Em hãy nhấn "Thử lại" hoặc "Tải lại ứng dụng" để tiếp tục.',
+      };
+    }
+
+    let readable = rawMessage;
     try {
-      const parsed = JSON.parse(error.message) as { error?: string; operationType?: string; path?: string };
+      const parsed = JSON.parse(rawMessage) as {
+        error?: string;
+        operationType?: string;
+        path?: string;
+      };
       if (parsed && parsed.error) {
         readable = `Lỗi truy cập dữ liệu (${parsed.operationType || 'firestore'} · ${parsed.path || ''}): ${parsed.error}`;
       }
     } catch {
       // keep original message
     }
-    return { hasError: true, message: readable };
+    return { hasError: true, isChunkLoadError: false, message: readable };
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
@@ -40,11 +61,24 @@ export class ErrorBoundary extends React.Component<
             <div className="flex items-center gap-3 text-[#9A6324]">
               <AlertTriangle className="h-6 w-6 shrink-0" />
               <h1 className="font-display text-xl font-bold text-[#12262B]">
-                Không thể hoàn tất thao tác dữ liệu
+                {this.state.isChunkLoadError
+                  ? 'Không thể tải thành phần giao diện'
+                  : 'Không thể hoàn tất thao tác dữ liệu'}
               </h1>
             </div>
             <p className="mt-3 text-sm leading-relaxed text-[#435D64]">{this.state.message}</p>
-            <div className="mt-6 flex justify-end">
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              {this.state.isChunkLoadError && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    this.setState({ hasError: false, isChunkLoadError: false, message: '' })
+                  }
+                  className="inline-flex items-center gap-2 rounded-lg border border-[#A5CBD6] bg-white px-4 py-2 text-sm font-semibold text-[#1C5D73] hover:bg-[#EAF4F7]"
+                >
+                  Thử lại
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => window.location.reload()}

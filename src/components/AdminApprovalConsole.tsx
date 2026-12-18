@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
   CheckCircle2,
+  Gauge,
   GraduationCap,
   Laptop,
   RefreshCw,
@@ -27,12 +28,26 @@ import {
 } from '../services/firestoreService.ts';
 import {
   type AdminPermission,
+  type AiQuotaConfig,
+  type AiUsageDashboardSummary,
   type ApprovalStatus,
   type BlockedTargetRecord,
+  type RiskLevel,
+  type SecurityDashboardSummary,
+  type SecurityEventCategory,
   type SecurityTelemetryRecord,
+  type SecurityThresholdsConfig,
   type UserProfile,
 } from '../types.ts';
 import { RoleTitleBadge } from './RoleTitleBadge.tsx';
+import { lazyWithRetry } from '../utils/lazyWithRetry.ts';
+
+const AdminSecurityDashboard = lazyWithRetry(() =>
+  import('./AdminSecurityDashboard.tsx').then((m) => ({ default: m.AdminSecurityDashboard }))
+);
+const AdminAiUsagePanel = lazyWithRetry(() =>
+  import('./AdminAiUsagePanel.tsx').then((m) => ({ default: m.AdminAiUsagePanel }))
+);
 
 interface AdminApprovalConsoleProps {
   currentAdminUid: string;
@@ -45,6 +60,23 @@ interface AdminApprovalConsoleProps {
   onBlockTarget: (type: 'ip' | 'device', target: string, reason: string) => Promise<void>;
   onUnblockTarget: (type: 'ip' | 'device', target: string) => Promise<void>;
   onRefreshTelemetry: () => Promise<void>;
+  onLoadSecurityDashboard: (filters: {
+    window: SecurityDashboardSummary['window'];
+    category: SecurityEventCategory | 'all';
+    risk: RiskLevel | 'all';
+    search: string;
+  }) => Promise<{
+    dashboard: SecurityDashboardSummary;
+    records: SecurityTelemetryRecord[];
+  }>;
+  onUpdateSecurityThresholds: (
+    patch: Partial<SecurityThresholdsConfig>
+  ) => Promise<SecurityThresholdsConfig>;
+  onClearUserChallenge: (uid: string) => Promise<void>;
+  onLoadAiUsage?: () => Promise<AiUsageDashboardSummary>;
+  onUpdateAiConfig?: (patch: Partial<AiQuotaConfig>) => Promise<AiUsageDashboardSummary>;
+  onResetAiCircuit?: () => Promise<AiUsageDashboardSummary>;
+  onBeforeChangeSelfAdminPermission?: (permission: AdminPermission) => Promise<void>;
 }
 
 const STATUS_LABELS: Record<ApprovalStatus, string> = {
@@ -64,7 +96,15 @@ export const AdminApprovalConsole: React.FC<AdminApprovalConsoleProps> = ({
   onBlockTarget,
   onUnblockTarget,
   onRefreshTelemetry,
+  onLoadSecurityDashboard,
+  onUpdateSecurityThresholds,
+  onClearUserChallenge,
+  onLoadAiUsage,
+  onUpdateAiConfig,
+  onResetAiCircuit,
+  onBeforeChangeSelfAdminPermission,
 }) => {
+  const [adminSection, setAdminSection] = useState<'accounts' | 'security' | 'ai_quota'>('accounts');
   const [filter, setFilter] = useState<
     'all' | ApprovalStatus | 'teachers' | 'admins' | 'flagged'
   >('all');
@@ -215,6 +255,9 @@ export const AdminApprovalConsole: React.FC<AdminApprovalConsoleProps> = ({
     setError(null);
     setNotice(null);
     try {
+      if (user.uid === currentAdminUid && onBeforeChangeSelfAdminPermission) {
+        await onBeforeChangeSelfAdminPermission(permission);
+      }
       await setAdminPermission(currentAdminUid, user, permission);
       setNotice(
         permission === 'teacher'
@@ -409,6 +452,93 @@ export const AdminApprovalConsole: React.FC<AdminApprovalConsoleProps> = ({
         </div>
       </div>
 
+      {/* Chuyển đổi giữa Quản lý Tài khoản và Bảng điều khiển Giám sát Bảo mật */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Khu vực Quản trị"
+          className="inline-flex items-center gap-1 rounded-xl border border-[#B7D4DB] bg-[#E3F0F2] p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={adminSection === 'accounts'}
+            onClick={() => setAdminSection('accounts')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+              adminSection === 'accounts'
+                ? 'bg-[#2E7D96] text-white shadow-xs'
+                : 'text-[#3C5860] hover:text-[#12262B]'
+            }`}
+          >
+            <UserCheck className="h-3.5 w-3.5" />
+            Tài khoản &amp; Phân quyền ({counts.all})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={adminSection === 'security'}
+            onClick={() => setAdminSection('security')}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+              adminSection === 'security'
+                ? 'bg-[#2E7D96] text-white shadow-xs'
+                : 'text-[#3C5860] hover:text-[#12262B]'
+            }`}
+          >
+            <Shield className="h-3.5 w-3.5" />
+            Giám sát Bảo mật &amp; Rủi ro
+            {counts.flagged > 0 && (
+              <span className="ml-0.5 font-mono text-[11px] font-bold">({counts.flagged})</span>
+            )}
+          </button>
+          {onLoadAiUsage && onUpdateAiConfig && onResetAiCircuit && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={adminSection === 'ai_quota'}
+              onClick={() => setAdminSection('ai_quota')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+                adminSection === 'ai_quota'
+                  ? 'bg-[#2E7D96] text-white shadow-xs'
+                  : 'text-[#3C5860] hover:text-[#12262B]'
+              }`}
+            >
+              <Gauge className="h-3.5 w-3.5" />
+              Giám sát Gemini API &amp; Hạn mức
+            </button>
+          )}
+        </div>
+      </div>
+
+      {adminSection === 'security' ? (
+        <Suspense
+          fallback={
+            <div className="rounded-xl border border-[#B8D7E0] bg-white px-6 py-12 text-center text-sm text-[#4B646B]">
+              Đang tải bảng giám sát bảo mật &amp; rủi ro...
+            </div>
+          }
+        >
+          <AdminSecurityDashboard
+            onLoadDashboard={onLoadSecurityDashboard}
+            onUpdateThresholds={onUpdateSecurityThresholds}
+            onClearUserChallenge={onClearUserChallenge}
+          />
+        </Suspense>
+      ) : adminSection === 'ai_quota' && onLoadAiUsage && onUpdateAiConfig && onResetAiCircuit ? (
+        <Suspense
+          fallback={
+            <div className="rounded-xl border border-[#B8D7E0] bg-white px-6 py-12 text-center text-sm text-[#4B646B]">
+              Đang tải bảng giám sát Gemini API &amp; hạn mức...
+            </div>
+          }
+        >
+          <AdminAiUsagePanel
+            onLoadAiUsage={onLoadAiUsage}
+            onUpdateAiConfig={onUpdateAiConfig}
+            onResetAiCircuit={onResetAiCircuit}
+          />
+        </Suspense>
+      ) : (
+      <>
       {/* Form tạo tài khoản Giáo viên / Quản trị viên mới */}
       {showCreateStaff && (
         <form
@@ -685,6 +815,23 @@ export const AdminApprovalConsole: React.FC<AdminApprovalConsoleProps> = ({
                             </span>
                           </>
                         )}
+                        {typeof tel.riskScore === 'number' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={`font-mono font-semibold tabular-nums ${
+                                tel.riskScore >= 60
+                                  ? 'text-rose-700'
+                                  : tel.riskScore >= 30
+                                    ? 'text-[#9A6324]'
+                                    : 'text-[#2E6B4B]'
+                              }`}
+                            >
+                              Rủi ro: {tel.riskScore}/100
+                              {tel.requiresAdditionalVerification ? ' (Chờ xác minh Step-Up)' : ''}
+                            </span>
+                          </>
+                        )}
                       </div>
                     ) : (
                       <div className="mt-1.5 text-xs text-[#7E989F]">
@@ -950,6 +1097,8 @@ export const AdminApprovalConsole: React.FC<AdminApprovalConsoleProps> = ({
             ))}
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

@@ -15,6 +15,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -35,6 +36,10 @@ import type {
   EducatorComment,
   EssayProject,
   GuidedQuestionMap,
+  IdeaFlowPracticeSession,
+  KnowledgeBranch,
+  KnowledgeCard,
+  KnowledgeCardStatus,
   ProjectStatus,
   ResearchSummary,
   ResearchTrialRecord,
@@ -45,6 +50,7 @@ import type {
   UserProfile,
 } from '../types.ts';
 import { DAILY_WRITING_LIMITS, TRIAL_LIMITS } from '../types.ts';
+import { isValidSkillCodeFormat, normalizeSkillCode } from '../data/knowledgeCards.ts';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'tiktakgroup.168168@gmail.com';
 
@@ -308,7 +314,7 @@ export function subscribeAllUsers(
 ): () => void {
   const path = 'users';
   return onSnapshot(
-    collection(db, path),
+    query(collection(db, path), limit(200)),
     (snapshot) => {
       const list = snapshot.docs
         .map((d) => mapUserProfile(d.id, d.data() as Record<string, unknown>))
@@ -366,6 +372,7 @@ export async function rejectStudentAccount(
       const batch = writeBatch(db);
       if (alsoRevokeAdmin) {
         batch.delete(doc(db, 'admins', studentUid));
+        batch.delete(doc(db, 'adminStudentModes', studentUid));
       }
       if (alsoRevokeTeacher) {
         batch.delete(doc(db, 'teachers', studentUid));
@@ -438,8 +445,15 @@ export async function setAdminPermission(
         grantedBy: adminUid.slice(0, 128),
         createdAt: serverTimestamp(),
       });
+      batch.delete(doc(db, 'adminStudentModes', targetUser.uid));
     } else {
       batch.delete(doc(db, 'teachers', targetUser.uid));
+      batch.set(doc(db, 'adminStudentModes', targetUser.uid), {
+        uid: targetUser.uid,
+        email: clampString(targetUser.email, 160),
+        grantedBy: adminUid.slice(0, 128),
+        createdAt: serverTimestamp(),
+      });
     }
     batch.update(doc(db, 'users', targetUser.uid), {
       adminPermission: permission,
@@ -472,8 +486,15 @@ export async function grantAdminRole(
         grantedBy: adminUid.slice(0, 128),
         createdAt: serverTimestamp(),
       });
+      batch.delete(doc(db, 'adminStudentModes', targetUser.uid));
     } else {
       batch.delete(doc(db, 'teachers', targetUser.uid));
+      batch.set(doc(db, 'adminStudentModes', targetUser.uid), {
+        uid: targetUser.uid,
+        email: clampString(targetUser.email, 160),
+        grantedBy: adminUid.slice(0, 128),
+        createdAt: serverTimestamp(),
+      });
     }
     batch.update(doc(db, 'users', targetUser.uid), {
       role: 'admin',
@@ -496,6 +517,7 @@ export async function revokeAdminRole(targetUid: string): Promise<void> {
     const batch = writeBatch(db);
     batch.delete(doc(db, 'admins', targetUid));
     batch.delete(doc(db, 'teachers', targetUid));
+    batch.delete(doc(db, 'adminStudentModes', targetUid));
     batch.update(doc(db, 'users', targetUid), {
       role: 'student',
       adminPermission: deleteField(),
@@ -521,6 +543,7 @@ export async function grantTeacherRole(
       createdAt: serverTimestamp(),
     });
     batch.delete(doc(db, 'admins', targetUser.uid));
+    batch.delete(doc(db, 'adminStudentModes', targetUser.uid));
     batch.update(doc(db, 'users', targetUser.uid), {
       role: 'teacher',
       adminPermission: deleteField(),
@@ -612,6 +635,13 @@ export async function createAdminAccountViaSecondaryApp(
         grantedBy: currentAdminUid.slice(0, 128),
         createdAt: serverTimestamp(),
       });
+    } else if (targetRole === 'admin' && targetAdminPermission === 'student') {
+      batch.set(doc(db, 'adminStudentModes', newUid), {
+        uid: newUid,
+        email: trimmedEmail,
+        grantedBy: currentAdminUid.slice(0, 128),
+        createdAt: serverTimestamp(),
+      });
     }
     const userDocPayload: Record<string, unknown> = {
       uid: newUid,
@@ -680,7 +710,7 @@ export function subscribeAllSecurityTelemetry(
 ): () => void {
   const path = 'securityTelemetry';
   return onSnapshot(
-    collection(db, path),
+    query(collection(db, path), limit(200)),
     (snapshot) => {
       const records: SecurityTelemetryRecord[] = snapshot.docs.map((d) => {
         const data = d.data() as Record<string, unknown>;
@@ -731,6 +761,10 @@ function mapEssayDoc(id: string, data: Record<string, unknown>): EssayProject {
       data.guidedMap && typeof data.guidedMap === 'object'
         ? (data.guidedMap as GuidedQuestionMap)
         : undefined,
+    practiceSession:
+      data.practiceSession && typeof data.practiceSession === 'object'
+        ? (data.practiceSession as IdeaFlowPracticeSession)
+        : undefined,
     draftText: String(data.draftText || ''),
     revisions: Array.isArray(data.revisions) ? (data.revisions as DraftRevision[]) : [],
     socraticHistory: Array.isArray(data.socraticHistory)
@@ -761,7 +795,7 @@ export function subscribeStudentEssays(
   onError: (err: Error) => void
 ): () => void {
   const path = 'essays';
-  const q = query(collection(db, path), where('ownerId', '==', ownerId));
+  const q = query(collection(db, path), where('ownerId', '==', ownerId), limit(200));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -791,27 +825,52 @@ export function subscribeSubmittedEssays(
   onError: (err: Error) => void
 ): () => void {
   const path = 'essays';
-  const q = query(collection(db, path), where('status', 'in', ['ready_for_review', 'completed']));
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const essays = snapshot.docs
-        .map((d) => mapEssayDoc(d.id, d.data() as Record<string, unknown>))
-        .sort((a, b) => {
-          const timeA = a.submittedAt || a.updatedAt;
-          const timeB = b.submittedAt || b.updatedAt;
-          return timeB.localeCompare(timeA);
-        });
-      onData(essays);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, path);
-      } catch (wrapped) {
-        onError(wrapped as Error);
-      }
+  let reviewDocs: EssayProject[] = [];
+  let completedDocs: EssayProject[] = [];
+
+  const emitMerged = () => {
+    const mergedMap = new Map<string, EssayProject>();
+    for (const item of [...reviewDocs, ...completedDocs]) {
+      mergedMap.set(item.id, item);
     }
+    const merged = Array.from(mergedMap.values()).sort((a, b) => {
+      const timeA = a.submittedAt || a.updatedAt;
+      const timeB = b.submittedAt || b.updatedAt;
+      return timeB.localeCompare(timeA);
+    });
+    onData(merged);
+  };
+
+  const handleErr = (error: unknown) => {
+    try {
+      handleFirestoreError(error, OperationType.LIST, path);
+    } catch (wrapped) {
+      onError(wrapped as Error);
+    }
+  };
+
+  const unsubReview = onSnapshot(
+    query(collection(db, path), where('status', '==', 'ready_for_review'), limit(100)),
+    (snapshot) => {
+      reviewDocs = snapshot.docs.map((d) => mapEssayDoc(d.id, d.data() as Record<string, unknown>));
+      emitMerged();
+    },
+    handleErr
   );
+
+  const unsubCompleted = onSnapshot(
+    query(collection(db, path), where('status', '==', 'completed'), limit(100)),
+    (snapshot) => {
+      completedDocs = snapshot.docs.map((d) => mapEssayDoc(d.id, d.data() as Record<string, unknown>));
+      emitMerged();
+    },
+    handleErr
+  );
+
+  return () => {
+    unsubReview();
+    unsubCompleted();
+  };
 }
 
 /**
@@ -826,7 +885,7 @@ export function subscribeTeacherSubmittedEssays(
   onError: (err: Error) => void
 ): () => void {
   const path = 'essays';
-  const q = query(collection(db, path), where('targetTeacherId', '==', teacherUid));
+  const q = query(collection(db, path), where('targetTeacherId', '==', teacherUid), limit(200));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -1043,8 +1102,8 @@ export function subscribeTeacherClassGroups(
 ): () => void {
   const path = 'classGroups';
   const q = isAdmin
-    ? collection(db, path)
-    : query(collection(db, path), where('teacherId', '==', teacherUid));
+    ? query(collection(db, path), limit(200))
+    : query(collection(db, path), where('teacherId', '==', teacherUid), limit(200));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -1071,8 +1130,8 @@ export function subscribeTeacherEnrollments(
 ): () => void {
   const path = 'classEnrollments';
   const q = isAdmin
-    ? collection(db, path)
-    : query(collection(db, path), where('teacherId', '==', teacherUid));
+    ? query(collection(db, path), limit(200))
+    : query(collection(db, path), where('teacherId', '==', teacherUid), limit(200));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -1097,7 +1156,7 @@ export function subscribeStudentEnrollments(
   onError: (err: Error) => void
 ): () => void {
   const path = 'classEnrollments';
-  const q = query(collection(db, path), where('studentUid', '==', studentUid));
+  const q = query(collection(db, path), where('studentUid', '==', studentUid), limit(200));
   return onSnapshot(
     q,
     (snapshot) => {
@@ -1272,6 +1331,7 @@ export async function updateEssayFields(
     nodes: ArgumentNode[];
     edges: ArgumentEdge[];
     guidedMap: GuidedQuestionMap;
+    practiceSession: IdeaFlowPracticeSession;
     draftText: string;
     revisions: DraftRevision[];
     socraticHistory: SocraticInteraction[];
@@ -1306,10 +1366,11 @@ export async function updateEssayFields(
   }
   if (patch.guidedMap !== undefined) {
     const rawStages = Array.isArray(patch.guidedMap.stages)
-      ? patch.guidedMap.stages.slice(0, 6)
+      ? patch.guidedMap.stages.slice(0, 10)
       : [];
     if (rawStages.length > 0) {
       cleanPatch.guidedMap = {
+        schemaVersion: Number(patch.guidedMap.schemaVersion) || 2,
         activeStageIndex: Math.max(
           0,
           Math.min(rawStages.length - 1, Math.round(Number(patch.guidedMap.activeStageIndex) || 0))
@@ -1323,14 +1384,17 @@ export async function updateEssayFields(
         stages: rawStages.map((st, idx) => ({
           id: clampString(st.id, 64, `gs-${idx + 1}`),
           stepIndex: idx + 1,
-          stageLabel: clampString(st.stageLabel, 80, `Chặng ${idx + 1}`),
-          bigQuestion: clampString(st.bigQuestion, 260, 'Câu hỏi lớn'),
-          writingDirection: clampString(st.writingDirection, 220, ''),
+          ...(st.sectionId ? { sectionId: st.sectionId } : {}),
+          ...(st.sectionLabel ? { sectionLabel: clampString(st.sectionLabel, 60, '') } : {}),
+          ...(st.focusId ? { focusId: st.focusId } : {}),
+          stageLabel: clampString(st.stageLabel, 80, `Câu lớn ${idx + 1}`),
+          bigQuestion: clampString(st.bigQuestion, 320, 'Câu hỏi lớn'),
+          writingDirection: clampString(st.writingDirection, 240, ''),
           subQuestions: (Array.isArray(st.subQuestions) ? st.subQuestions.slice(0, 4) : []).map(
             (sq, sIdx) => ({
               id: clampString(sq.id, 64, `gsq-${idx + 1}-${sIdx + 1}`),
-              question: clampString(sq.question, 220, 'Câu hỏi nhỏ'),
-              writingHint: clampString(sq.writingHint, 140, ''),
+              question: clampString(sq.question, 260, 'Câu hỏi nhỏ'),
+              writingHint: clampString(sq.writingHint, 160, ''),
               answer: clampString(sq.answer, 600, ''),
             })
           ),
@@ -1339,6 +1403,44 @@ export async function updateEssayFields(
         })),
       };
     }
+  }
+  if (patch.practiceSession !== undefined) {
+    const raw = patch.practiceSession;
+    const sanitizedSavedIdeas = (Array.isArray(raw.savedIdeas) ? raw.savedIdeas : [])
+      .slice(0, 40)
+      .map((idea) => ({
+        ...idea,
+        originalText: clampString(idea.originalText, 2500, ''),
+        currentText: clampString(idea.currentText, 2500, ''),
+        pendingAiSuggestion: idea.pendingAiSuggestion
+          ? clampString(idea.pendingAiSuggestion, 2500)
+          : null,
+        aiSuggestionRationale: idea.aiSuggestionRationale
+          ? clampString(idea.aiSuggestionRationale, 500)
+          : null,
+        history: (Array.isArray(idea.history) ? idea.history : []).slice(-12),
+      }));
+    const sanitizedSession: Record<string, unknown> = {
+      topicPromptInput: clampString(raw.topicPromptInput, 1000, ''),
+      currentPhase: raw.currentPhase === 2 ? 2 : raw.currentPhase === 3 ? 3 : 1,
+      diagnosticQuiz: stripUndefined(
+        (Array.isArray(raw.diagnosticQuiz) ? raw.diagnosticQuiz : []).slice(0, 6)
+      ),
+      studentRestatement: clampString(raw.studentRestatement, 2000, ''),
+      stage1Completed: Boolean(raw.stage1Completed),
+      branches: stripUndefined((Array.isArray(raw.branches) ? raw.branches : []).slice(0, 10)),
+      activeBranchId: raw.activeBranchId ? clampString(raw.activeBranchId, 128) : null,
+      savedIdeas: stripUndefined(sanitizedSavedIdeas),
+      updatedAt: clampString(
+        raw.updatedAt || new Date().toISOString(),
+        64,
+        new Date().toISOString()
+      ),
+    };
+    if (raw.problemAnalysis) {
+      sanitizedSession.problemAnalysis = stripUndefined(raw.problemAnalysis);
+    }
+    cleanPatch.practiceSession = sanitizedSession;
   }
   if (patch.draftText !== undefined) {
     cleanPatch.draftText = patch.draftText.slice(0, isTrial ? TRIAL_LIMITS.maxDraftChars : 40000);
@@ -1508,7 +1610,7 @@ export function subscribeResearchTrials(
 ): () => void {
   const path = 'researchTrials';
   return onSnapshot(
-    collection(db, path),
+    query(collection(db, path), limit(200)),
     (snapshot) => {
       const trials: ResearchTrialRecord[] = snapshot.docs
         .map((d) => {
@@ -1613,3 +1715,281 @@ export async function seedBaselineResearchTrialsIfEmpty(
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
+
+// --- KnowledgeMap Canonical Knowledge Cards (/knowledgeCards/{cardId}) ---
+
+const VALID_BRANCHES: KnowledgeBranch[] = [
+  'khai_niem',
+  'dang_bai',
+  'cau_truc',
+  'yeu_cau',
+  'thao_tac',
+  'bo_tro',
+];
+
+function mapKnowledgeCardDoc(id: string, data: Record<string, unknown>): KnowledgeCard {
+  const rawBranch = String(data.branch || 'khai_niem') as KnowledgeBranch;
+  const branch: KnowledgeBranch = VALID_BRANCHES.includes(rawBranch) ? rawBranch : 'khai_niem';
+  const status: KnowledgeCardStatus = data.status === 'approved' ? 'approved' : 'draft';
+  return {
+    id,
+    skillCode: String(data.skillCode || 'KN-01'),
+    branch,
+    title: String(data.title || 'Thẻ kiến thức chuẩn'),
+    summary: String(data.summary || ''),
+    coreRule: String(data.coreRule || ''),
+    example: typeof data.example === 'string' ? data.example : '',
+    commonMistake: typeof data.commonMistake === 'string' ? data.commonMistake : '',
+    status,
+    approvedBy: typeof data.approvedBy === 'string' ? data.approvedBy : undefined,
+    approvedByName: typeof data.approvedByName === 'string' ? data.approvedByName : undefined,
+    approvedAt: data.approvedAt ? toIsoString(data.approvedAt) : undefined,
+    createdBy: String(data.createdBy || ''),
+    createdByName: typeof data.createdByName === 'string' ? data.createdByName : undefined,
+    createdAt: data.createdAt ? toIsoString(data.createdAt) : undefined,
+    updatedAt: toIsoString(data.updatedAt),
+    isStarterLocal: false,
+  };
+}
+
+export function subscribeKnowledgeCards(
+  canManageAll: boolean,
+  onData: (cards: KnowledgeCard[]) => void,
+  onError: (err: Error) => void
+): () => void {
+  const path = 'knowledgeCards';
+  const q = canManageAll
+    ? query(collection(db, path), limit(100))
+    : query(collection(db, path), where('status', '==', 'approved'), limit(100));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs
+        .map((d) => mapKnowledgeCardDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => a.skillCode.localeCompare(b.skillCode) || a.title.localeCompare(b.title));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped as Error);
+      }
+    }
+  );
+}
+
+export async function saveKnowledgeCardInFirestore(
+  actorUid: string,
+  actorName: string,
+  payload: {
+    id?: string;
+    skillCode: string;
+    branch: KnowledgeBranch;
+    title: string;
+    summary: string;
+    coreRule: string;
+    example: string;
+    commonMistake: string;
+    status: KnowledgeCardStatus;
+  }
+): Promise<KnowledgeCard> {
+  const skillCode = normalizeSkillCode(payload.skillCode);
+  if (!isValidSkillCodeFormat(skillCode)) {
+    throw new Error('Mã kĩ năng phải theo định dạng KN-01 đến KN-999 (ví dụ: KN-01, KN-05).');
+  }
+  const title = clampString(payload.title, 140);
+  const summary = clampString(payload.summary, 300);
+  const coreRule = clampString(payload.coreRule, 1500);
+  if (title.length < 2 || summary.length < 2 || coreRule.length < 5) {
+    throw new Error('Vui lòng nhập đầy đủ tiêu đề, tóm tắt và kiến thức chuẩn của thẻ.');
+  }
+  const example = clampString(payload.example, 1000);
+  const commonMistake = clampString(payload.commonMistake, 800);
+  const branch: KnowledgeBranch = VALID_BRANCHES.includes(payload.branch)
+    ? payload.branch
+    : 'khai_niem';
+  const status: KnowledgeCardStatus = payload.status === 'approved' ? 'approved' : 'draft';
+  const cleanActorName = clampString(actorName, 80, 'Giáo viên IdeaFlow');
+
+  const safeId = payload.id
+    ? payload.id.replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 128)
+    : `kn-${crypto.randomUUID().replace(/-/g, '').slice(0, 10)}`;
+  const path = `knowledgeCards/${safeId}`;
+  const ref = doc(db, 'knowledgeCards', safeId);
+
+  try {
+    const existingSnap = await getDoc(ref);
+    const nowIso = new Date().toISOString();
+
+    if (existingSnap.exists()) {
+      const prev = existingSnap.data() as Record<string, unknown>;
+      const updatePayload: Record<string, unknown> = {
+        skillCode,
+        branch,
+        title,
+        summary,
+        coreRule,
+        example,
+        commonMistake,
+        status,
+        updatedAt: serverTimestamp(),
+      };
+      if (status === 'approved') {
+        updatePayload.approvedBy = actorUid.slice(0, 128);
+        updatePayload.approvedByName = cleanActorName;
+        updatePayload.approvedAt = serverTimestamp();
+      } else {
+        updatePayload.approvedBy = deleteField();
+        updatePayload.approvedByName = deleteField();
+        updatePayload.approvedAt = deleteField();
+      }
+      await updateDoc(ref, updatePayload);
+      return {
+        id: safeId,
+        skillCode,
+        branch,
+        title,
+        summary,
+        coreRule,
+        example,
+        commonMistake,
+        status,
+        approvedBy: status === 'approved' ? actorUid : undefined,
+        approvedByName: status === 'approved' ? cleanActorName : undefined,
+        approvedAt: status === 'approved' ? nowIso : undefined,
+        createdBy: String(prev.createdBy || actorUid),
+        createdByName: typeof prev.createdByName === 'string' ? prev.createdByName : cleanActorName,
+        createdAt: prev.createdAt ? toIsoString(prev.createdAt) : nowIso,
+        updatedAt: nowIso,
+        isStarterLocal: false,
+      };
+    }
+
+    const createPayload: Record<string, unknown> = {
+      skillCode,
+      branch,
+      title,
+      summary,
+      coreRule,
+      example,
+      commonMistake,
+      status,
+      createdBy: actorUid.slice(0, 128),
+      createdByName: cleanActorName,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (status === 'approved') {
+      createPayload.approvedBy = actorUid.slice(0, 128);
+      createPayload.approvedByName = cleanActorName;
+      createPayload.approvedAt = serverTimestamp();
+    }
+    await setDoc(ref, createPayload);
+    return {
+      id: safeId,
+      skillCode,
+      branch,
+      title,
+      summary,
+      coreRule,
+      example,
+      commonMistake,
+      status,
+      approvedBy: status === 'approved' ? actorUid : undefined,
+      approvedByName: status === 'approved' ? cleanActorName : undefined,
+      approvedAt: status === 'approved' ? nowIso : undefined,
+      createdBy: actorUid,
+      createdByName: cleanActorName,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      isStarterLocal: false,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function toggleKnowledgeCardStatusInFirestore(
+  actorUid: string,
+  actorName: string,
+  cardId: string,
+  nextStatus: KnowledgeCardStatus
+): Promise<void> {
+  const safeId = cardId.replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 128);
+  const path = `knowledgeCards/${safeId}`;
+  const cleanActorName = clampString(actorName, 80, 'Giáo viên IdeaFlow');
+  try {
+    const patch: Record<string, unknown> = {
+      status: nextStatus,
+      updatedAt: serverTimestamp(),
+    };
+    if (nextStatus === 'approved') {
+      patch.approvedBy = actorUid.slice(0, 128);
+      patch.approvedByName = cleanActorName;
+      patch.approvedAt = serverTimestamp();
+    } else {
+      patch.approvedBy = deleteField();
+      patch.approvedByName = deleteField();
+      patch.approvedAt = deleteField();
+    }
+    await updateDoc(doc(db, 'knowledgeCards', safeId), patch);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteKnowledgeCardInFirestore(cardId: string): Promise<void> {
+  const safeId = cardId.replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 128);
+  const path = `knowledgeCards/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'knowledgeCards', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function seedStarterKnowledgeCardsToFirestore(
+  actorUid: string,
+  actorName: string,
+  starterCards: KnowledgeCard[]
+): Promise<number> {
+  const path = 'knowledgeCards';
+  const cleanActorName = clampString(actorName, 80, 'Giáo viên IdeaFlow');
+  try {
+    const existing = await getDocs(query(collection(db, path), limit(100)));
+    const existingIds = new Set(existing.docs.map((d) => d.id));
+    const batch = writeBatch(db);
+    let written = 0;
+
+    for (const card of starterCards.slice(0, 20)) {
+      const safeId = card.id.replace(/[^a-zA-Z0-9_\-]/g, '-').slice(0, 128);
+      if (existingIds.has(safeId)) continue;
+      batch.set(doc(db, path, safeId), {
+        skillCode: normalizeSkillCode(card.skillCode),
+        branch: card.branch,
+        title: clampString(card.title, 140),
+        summary: clampString(card.summary, 300),
+        coreRule: clampString(card.coreRule, 1500),
+        example: clampString(card.example, 1000),
+        commonMistake: clampString(card.commonMistake, 800),
+        status: 'approved',
+        approvedBy: actorUid.slice(0, 128),
+        approvedByName: cleanActorName,
+        approvedAt: serverTimestamp(),
+        createdBy: actorUid.slice(0, 128),
+        createdByName: cleanActorName,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      written += 1;
+    }
+    if (written > 0) {
+      await batch.commit();
+    }
+    return written;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+

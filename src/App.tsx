@@ -1,7 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   BookOpen,
+  BookOpenCheck,
+  Compass,
+  FileSearch,
   FlaskConical,
   GitBranch,
   Lightbulb,
@@ -16,17 +26,59 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { AdminApprovalConsole } from './components/AdminApprovalConsole.tsx';
-import { ArgumentMapCanvas } from './components/ArgumentMapCanvas.tsx';
 import { AuthGate } from './components/AuthGate.tsx';
-import { EducatorConsole } from './components/EducatorConsole.tsx';
 import { FloatingNeonBackdrop } from './components/FloatingNeonBackdrop.tsx';
-import { NewPromptModal } from './components/NewPromptModal.tsx';
-import { PendingApprovalGate } from './components/PendingApprovalGate.tsx';
-import { ResearchLab } from './components/ResearchLab.tsx';
 import { RoleTitleBadge } from './components/RoleTitleBadge.tsx';
 import { StudentClassGroupBar } from './components/StudentClassGroupBar.tsx';
-import { StudentStudio } from './components/StudentStudio.tsx';
+import { lazyWithRetry } from './utils/lazyWithRetry.ts';
+
+const AdminApprovalConsole = lazyWithRetry(() =>
+  import('./components/AdminApprovalConsole.tsx').then((m) => ({ default: m.AdminApprovalConsole }))
+);
+const ArgumentMapCanvas = lazyWithRetry(() =>
+  import('./components/ArgumentMapCanvas.tsx').then((m) => ({ default: m.ArgumentMapCanvas }))
+);
+const EducatorConsole = lazyWithRetry(() =>
+  import('./components/EducatorConsole.tsx').then((m) => ({ default: m.EducatorConsole }))
+);
+const EvidenceExplorer = lazyWithRetry(() =>
+  import('./components/EvidenceExplorer.tsx').then((m) => ({ default: m.EvidenceExplorer }))
+);
+const IdeaFlowPractice = lazyWithRetry(() =>
+  import('./components/IdeaFlowPractice.tsx').then((m) => ({ default: m.IdeaFlowPractice }))
+);
+const KnowledgeMapHub = lazyWithRetry(() =>
+  import('./components/KnowledgeMapHub.tsx').then((m) => ({ default: m.KnowledgeMapHub }))
+);
+const NewPromptModal = lazyWithRetry(() =>
+  import('./components/NewPromptModal.tsx').then((m) => ({ default: m.NewPromptModal }))
+);
+const PendingApprovalGate = lazyWithRetry(() =>
+  import('./components/PendingApprovalGate.tsx').then((m) => ({ default: m.PendingApprovalGate }))
+);
+const ResearchLab = lazyWithRetry(() =>
+  import('./components/ResearchLab.tsx').then((m) => ({ default: m.ResearchLab }))
+);
+const StepUpVerificationModal = lazyWithRetry(() =>
+  import('./components/StepUpVerificationModal.tsx').then((m) => ({
+    default: m.StepUpVerificationModal,
+  }))
+);
+const StudentStudio = lazyWithRetry(() =>
+  import('./components/StudentStudio.tsx').then((m) => ({ default: m.StudentStudio }))
+);
+
+function LazyViewFallback({ label = 'Đang tải không gian làm việc...' }: { label?: string }) {
+  return (
+    <div className="mx-auto max-w-[1400px] px-6 py-16 text-center text-sm text-[#4B646B]">
+      {label}
+    </div>
+  );
+}
+import {
+  STARTER_KNOWLEDGE_CARDS,
+  pickFallbackApprovedCard,
+} from './data/knowledgeCards.ts';
 import { auth } from './firebase.ts';
 import { SEED_RESEARCH_TRIALS } from './server/seedData.ts';
 import {
@@ -34,16 +86,20 @@ import {
   createClassGroup,
   createEssayInFirestore,
   deleteClassGroup,
+  deleteKnowledgeCardInFirestore,
   ensureUserProfile,
   getEffectiveDailyParagraphs,
   isBootstrappedAdmin,
   joinClassGroupByCode,
   leaveClassGroup,
   saveEssayDraftWithDailyLimit,
+  saveKnowledgeCardInFirestore,
   seedBaselineResearchTrialsIfEmpty,
+  seedStarterKnowledgeCardsToFirestore,
   subscribeAdminGrant,
   subscribeAllSecurityTelemetry,
   subscribeAllUsers,
+  subscribeKnowledgeCards,
   subscribeResearchTrials,
   subscribeStudentEnrollments,
   subscribeStudentEssays,
@@ -54,21 +110,28 @@ import {
   subscribeTeacherSubmittedEssays,
   subscribeUserProfile,
   submitEssayForTeacherReview,
-  syncSecurityTelemetryToFirestore,
+  toggleKnowledgeCardStatusInFirestore,
   updateEssayFields,
   upsertResearchTrialInFirestore,
   withdrawEssaySubmission,
 } from './services/firestoreService.ts';
 import {
   blockSecurityTarget,
+  clearUserSecurityChallenge,
+  fetchAdminAiUsage,
+  fetchAdminSecurityDashboard,
   fetchAdminSecurityTelemetry,
-  getOrCreateClientDeviceId,
   registerSessionTelemetry,
+  resetAdminAiCircuit,
   unblockSecurityTarget,
+  updateAdminAiConfig,
+  updateAdminSecurityThresholds,
 } from './services/securityService.ts';
+import { postAiJson } from './services/aiClient.ts';
 import {
   STANCE_GROUPS,
   TRIAL_LIMITS,
+  type AiQuotaConfig,
   type ArgumentEdge,
   type ArgumentNode,
   type AssumptionRating,
@@ -78,21 +141,59 @@ import {
   type DraftRevision,
   type EducatorComment,
   type EssayProject,
+  type EvidenceExplorerResult,
+  type EvidenceRecencyFilter,
+  type EvidenceSourceFilter,
+  type GuidedAnswerReview,
+  type GuidedAssignableNodeType,
   type GuidedQuestionMap,
+  type IdeaFlowPracticeSession,
+  type KnowledgeBranch,
+  type KnowledgeCard,
+  type KnowledgeCardStatus,
+  type KnowledgeRecommendContext,
+  type KnowledgeRecommendation,
   type NodeType,
+  type PracticeAdaptiveQuestion,
+  type PracticeAnswerAnalysis,
+  type PracticeConciseFeedback,
+  type PracticeDiagnosticQuestion,
+  type PracticeDirectionId,
+  type PracticeProblemAnalysis,
+  type PracticeQuestionFormat,
+  type PracticeQuestionType,
+  type PracticeStrategyDecision,
+  type PracticeSupportStep,
+  type PracticeThinkingBranch,
   type ResearchSummary,
+  type RiskLevel,
   type RubricEvaluation,
+  type SecurityChallengeState,
+  type SecurityDashboardSummary,
+  type SecurityEventCategory,
+  type SecurityRiskSignal,
   type SecurityTelemetryRecord,
+  type SecurityThresholdsConfig,
   type SocraticInteraction,
   type StanceGroup,
   type StepMentorAnalysis,
   type SuggestedTopicItem,
+  type SupportLevel,
   type ThesisAssumptionCheck,
+  type TopicEvidenceSuggestion,
   type UserProfile,
   type WritingIdeaSuggestionResult,
 } from './types.ts';
 
-type WorkspaceTab = 'studio' | 'map' | 'educator' | 'research' | 'admin';
+type WorkspaceTab =
+  | 'studio'
+  | 'practice'
+  | 'map'
+  | 'evidence'
+  | 'knowledge'
+  | 'educator'
+  | 'research'
+  | 'admin';
 
 function countWords(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
@@ -110,6 +211,13 @@ export default function App() {
 
   const [sessionTelemetry, setSessionTelemetry] = useState<SecurityTelemetryRecord | null>(null);
   const [securityBlockedError, setSecurityBlockedError] = useState<string | null>(null);
+  const [activeSecurityChallenge, setActiveSecurityChallenge] =
+    useState<SecurityChallengeState | null>(null);
+  const [sessionRiskInfo, setSessionRiskInfo] = useState<{
+    score: number;
+    level: RiskLevel;
+    signals: SecurityRiskSignal[];
+  }>({ score: 0, level: 'low', signals: [] });
   const [trialAiCallsUsed, setTrialAiCallsUsed] = useState(0);
 
   const [adminTelemetryRecords, setAdminTelemetryRecords] = useState<SecurityTelemetryRecord[]>([]);
@@ -124,6 +232,7 @@ export default function App() {
   const [teacherEnrollments, setTeacherEnrollments] = useState<ClassEnrollment[]>([]);
   const [studentEnrollments, setStudentEnrollments] = useState<ClassEnrollment[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
+  const [firestoreKnowledgeCards, setFirestoreKnowledgeCards] = useState<KnowledgeCard[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string>('');
   const [selectedMapNodeId, setSelectedMapNodeId] = useState<string | null>(null);
   const [research, setResearch] = useState<ResearchSummary>(() =>
@@ -145,9 +254,27 @@ export default function App() {
   const [stepMentorErrorByProject, setStepMentorErrorByProject] = useState<
     Record<string, string | null>
   >({});
-  const [autoFollowSteps, setAutoFollowSteps] = useState(true);
+  // Mặc định tắt tự động gọi AI sau mỗi lần lưu để tránh tốn hạn mức ẩn (học sinh có thể chủ động bật hoặc bấm Phân tích)
+  const [autoFollowSteps, setAutoFollowSteps] = useState(false);
+  const [idleSuggestionEnabled, setIdleSuggestionEnabled] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('ideaflow_idle_30s_suggestion');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const handleToggleIdleSuggestion = useCallback((enabled: boolean) => {
+    setIdleSuggestionEnabled(enabled);
+    try {
+      window.localStorage.setItem('ideaflow_idle_30s_suggestion', String(enabled));
+    } catch {
+      // Ignore storage write errors in restricted browsing contexts
+    }
+  }, []);
   const autoFollowTouchedRef = useRef(false);
   const lastMentorSignatureRef = useRef<Record<string, string>>({});
+  const lastAutoMentorAtRef = useRef<Record<string, number>>({});
   const adminAutoLandedUidRef = useRef<string | null>(null);
 
   // Lắng nghe trạng thái đăng nhập Firebase Auth và ghi nhận IP/Thiết bị chống lách luật
@@ -175,6 +302,8 @@ export default function App() {
       setAuthResolved(true);
       setError(null);
       setSecurityBlockedError(null);
+      setActiveSecurityChallenge(null);
+      setSessionRiskInfo({ score: 0, level: 'low', signals: [] });
       setSessionTelemetry(null);
       setTrialAiCallsUsed(0);
 
@@ -189,6 +318,7 @@ export default function App() {
         setTeacherEnrollments([]);
         setStudentEnrollments([]);
         setAllUsers([]);
+        setFirestoreKnowledgeCards([]);
         setAdminTelemetryRecords([]);
         setFirestoreTelemetryRecords([]);
         setBlockedIps([]);
@@ -218,15 +348,29 @@ export default function App() {
           if (sessionRes.blocked) {
             setSecurityBlockedError(
               sessionRes.error ||
-                'Địa chỉ IP hoặc thiết bị này đã bị Quản trị viên tạm chặn.'
+                'Thiết bị này đang bị Quản trị viên tạm chặn.'
             );
+          } else if (sessionRes.rateLimited) {
+            setSecurityBlockedError(
+              sessionRes.error ||
+                'Tần suất xác thực vượt giới hạn tạm thời. Vui lòng thử lại sau ít giây.'
+            );
+          } else {
+            setSecurityBlockedError(null);
+          }
+          setSessionRiskInfo({
+            score: sessionRes.riskScore ?? sessionRes.telemetry?.riskScore ?? 0,
+            level: sessionRes.riskLevel ?? sessionRes.telemetry?.riskLevel ?? 'low',
+            signals: sessionRes.riskSignals ?? sessionRes.telemetry?.riskSignals ?? [],
+          });
+          if (sessionRes.requiresAdditionalVerification && sessionRes.challenge) {
+            setActiveSecurityChallenge(sessionRes.challenge);
+          } else {
+            setActiveSecurityChallenge(null);
           }
           if (sessionRes.telemetry) {
             setSessionTelemetry(sessionRes.telemetry);
             setTrialAiCallsUsed(sessionRes.telemetry.aiCallsUsed || 0);
-            void syncSecurityTelemetryToFirestore(user.uid, sessionRes.telemetry).catch(() => {
-              // Ignore transient telemetry sync errors
-            });
           }
         }
       } catch {
@@ -278,13 +422,13 @@ export default function App() {
     return hasTeacherGrant;
   }, [firebaseUser, isAdmin, hasTeacherGrant, authRefreshTick]);
 
-  // Admin có quyền Giáo viên được mở mục Phản Hồi Học Sinh; Admin có quyền Học sinh thì ẩn mục này
+  // Admin có quyền Giáo viên được mở mục Phản Hồi Học Sinh; Admin có quyền Học sinh thì ẩn mục này.
+  // Chờ profileResolved để không bao giờ chạy truy vấn list (essays/classGroups/classEnrollments) trước khi biết adminPermission.
   const adminHasTeacherPermission = useMemo(() => {
-    if (!isAdmin) return false;
+    if (!isAdmin || !profileResolved) return false;
     if (profile?.adminPermission === 'student') return false;
-    if (profile?.adminPermission === 'teacher') return true;
-    return hasTeacherGrant || !profile?.adminPermission;
-  }, [isAdmin, profile?.adminPermission, hasTeacherGrant]);
+    return true;
+  }, [isAdmin, profileResolved, profile?.adminPermission]);
 
   const canAccessEducatorFeedback = isTeacher || adminHasTeacherPermission;
   const isEducatorOrAdmin = isAdmin || isTeacher;
@@ -324,7 +468,12 @@ export default function App() {
       return;
     }
     if (isTeacher) {
-      if (activeTab !== 'educator' && activeTab !== 'research') {
+      if (
+        activeTab !== 'educator' &&
+        activeTab !== 'research' &&
+        activeTab !== 'knowledge' &&
+        activeTab !== 'evidence'
+      ) {
         setActiveTab('educator');
       }
       return;
@@ -335,8 +484,8 @@ export default function App() {
   }, [isAdmin, adminHasTeacherPermission, isTeacher, activeTab]);
 
   useEffect(() => {
-    if (!autoFollowTouchedRef.current) {
-      setAutoFollowSteps(!isPendingTrial);
+    if (isPendingTrial) {
+      setAutoFollowSteps(false);
     }
   }, [isPendingTrial]);
 
@@ -347,6 +496,74 @@ export default function App() {
     setAdminTelemetryRecords(res.records);
     setBlockedIps(res.blockedIps);
     setBlockedDevices(res.blockedDevices);
+  }, []);
+
+  const handleLoadSecurityDashboard = useCallback(
+    async (filters: {
+      window: SecurityDashboardSummary['window'];
+      category: SecurityEventCategory | 'all';
+      risk: RiskLevel | 'all';
+      search: string;
+    }) => {
+      if (!auth.currentUser) {
+        throw new Error('Vui lòng đăng nhập Quản trị viên.');
+      }
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetchAdminSecurityDashboard(token, filters);
+      setAdminTelemetryRecords(res.records);
+      setBlockedIps(res.blockedIps);
+      setBlockedDevices(res.blockedDevices);
+      return { dashboard: res.dashboard, records: res.records };
+    },
+    []
+  );
+
+  const handleUpdateSecurityThresholds = useCallback(
+    async (patch: Partial<SecurityThresholdsConfig>) => {
+      if (!auth.currentUser) {
+        throw new Error('Vui lòng đăng nhập Quản trị viên.');
+      }
+      const token = await auth.currentUser.getIdToken();
+      return updateAdminSecurityThresholds(token, patch);
+    },
+    []
+  );
+
+  const handleClearUserChallenge = useCallback(
+    async (uid: string) => {
+      if (!auth.currentUser) {
+        throw new Error('Vui lòng đăng nhập Quản trị viên.');
+      }
+      const token = await auth.currentUser.getIdToken();
+      await clearUserSecurityChallenge(token, uid);
+      await refreshAdminTelemetry();
+    },
+    [refreshAdminTelemetry]
+  );
+
+  const handleLoadAiUsage = useCallback(async () => {
+    if (!auth.currentUser) {
+      throw new Error('Vui lòng đăng nhập Quản trị viên.');
+    }
+    const token = await auth.currentUser.getIdToken();
+    return fetchAdminAiUsage(token);
+  }, []);
+
+  const handleUpdateAiConfig = useCallback(async (patch: Partial<AiQuotaConfig>) => {
+    if (!auth.currentUser) {
+      throw new Error('Vui lòng đăng nhập Quản trị viên.');
+    }
+    const token = await auth.currentUser.getIdToken();
+    const res = await updateAdminAiConfig(token, patch);
+    return res.aiUsage;
+  }, []);
+
+  const handleResetAiCircuit = useCallback(async () => {
+    if (!auth.currentUser) {
+      throw new Error('Vui lòng đăng nhập Quản trị viên.');
+    }
+    const token = await auth.currentUser.getIdToken();
+    return resetAdminAiCircuit(token);
   }, []);
 
   // Lắng nghe dữ liệu Cloud Firestore với cơ chế bảo vệ quyền riêng tư & phân tách theo Nhóm Lớp:
@@ -396,6 +613,18 @@ export default function App() {
         },
         (err) => {
           setError(err.message);
+        }
+      )
+    );
+
+    unsubscribers.push(
+      subscribeKnowledgeCards(
+        isEducatorOrAdmin,
+        (cards) => {
+          setFirestoreKnowledgeCards(cards);
+        },
+        () => {
+          // Non-blocking: starter approved cards remain available if Firestore rules are updating
         }
       )
     );
@@ -559,19 +788,21 @@ export default function App() {
         token,
         auth.currentUser.displayName || undefined
       );
-      if (sessionRes.blocked) {
+      if (sessionRes.blocked || sessionRes.rateLimited) {
         setSecurityBlockedError(
-          sessionRes.error || 'Địa chỉ IP hoặc thiết bị này đang bị tạm chặn.'
+          sessionRes.error || 'Thiết bị này đang bị tạm hạn chế truy cập.'
         );
       } else {
         setSecurityBlockedError(null);
       }
+      if (sessionRes.requiresAdditionalVerification && sessionRes.challenge) {
+        setActiveSecurityChallenge(sessionRes.challenge);
+      } else {
+        setActiveSecurityChallenge(null);
+      }
       if (sessionRes.telemetry) {
         setSessionTelemetry(sessionRes.telemetry);
         setTrialAiCallsUsed(sessionRes.telemetry.aiCallsUsed || 0);
-        void syncSecurityTelemetryToFirestore(auth.currentUser.uid, sessionRes.telemetry).catch(
-          () => {}
-        );
       }
     } catch {
       // Ignore transient session registration error
@@ -653,6 +884,48 @@ export default function App() {
     [firebaseUser, isPendingTrial]
   );
 
+  const handleRenewLuanDeInMap = useCallback(
+    async (
+      projectId: string,
+      topic: SuggestedTopicItem,
+      options?: {
+        nextNodes?: ArgumentNode[];
+        nextGuidedMap?: GuidedQuestionMap;
+      }
+    ) => {
+      if (!firebaseUser) {
+        throw new Error('Vui lòng đăng nhập để làm mới Luận đề.');
+      }
+      const project = projects.find((p) => p.id === projectId);
+      if (!project) {
+        throw new Error('Không tìm thấy bài viết để làm mới Luận đề.');
+      }
+      if (project.status === 'completed') {
+        throw new Error('Bài viết đã hoàn tất đánh giá và không thể làm mới Luận đề.');
+      }
+      if (project.status === 'ready_for_review') {
+        throw new Error(
+          'Bài viết đang ở trạng thái đã nộp cho Giáo viên. Hãy thu hồi bài nộp nếu em muốn làm mới Luận đề.'
+        );
+      }
+      const patch: Partial<EssayProject> = {
+        topicTitle: topic.title.trim().slice(0, 160),
+        topicPrompt: topic.prompt.trim().slice(0, 800),
+        topicCategory: (topic.category || project.topicCategory || 'Đời sống Xã hội')
+          .trim()
+          .slice(0, 80),
+      };
+      if (options?.nextNodes) {
+        patch.nodes = options.nextNodes;
+      }
+      if (options?.nextGuidedMap) {
+        patch.guidedMap = options.nextGuidedMap;
+      }
+      await updateEssayFields(projectId, patch, { isPendingTrial });
+    },
+    [firebaseUser, projects, isPendingTrial]
+  );
+
   const runStepMentorAnalysis = useCallback(
     async (
       projectId: string,
@@ -689,23 +962,26 @@ export default function App() {
         d: nextDraft,
       });
 
-      if (options?.isAuto && lastMentorSignatureRef.current[projectId] === signature) {
-        return;
+      if (options?.isAuto) {
+        if (lastMentorSignatureRef.current[projectId] === signature) {
+          return;
+        }
+        const lastAutoMs = lastAutoMentorAtRef.current[projectId] || 0;
+        if (Date.now() - lastAutoMs < 60_000) {
+          return;
+        }
+        lastAutoMentorAtRef.current[projectId] = Date.now();
       }
 
       setStepMentorLoadingByProject((prev) => ({ ...prev, [projectId]: true }));
       setStepMentorErrorByProject((prev) => ({ ...prev, [projectId]: null }));
       try {
-        const token = await auth.currentUser.getIdToken();
-        const deviceId = await getOrCreateClientDeviceId();
-        const res = await fetch('/api/ai/step-mentor', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-            'x-device-id': deviceId,
-          },
-          body: JSON.stringify({
+        const data = await postAiJson<{
+          analysis?: StepMentorAnalysis;
+          aiCallsUsed?: number;
+        }>(
+          '/api/ai/step-mentor',
+          {
             topicTitle: project.topicTitle,
             topicPrompt: project.topicPrompt,
             nodes: nextNodes,
@@ -714,22 +990,20 @@ export default function App() {
             revisionCount: nextRevisions,
             recentAction,
             stanceGroup: nextStance,
-          }),
-        });
+          },
+          {
+            getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+            fallbackErrorMessage: 'Trợ lý theo bước chưa thể phân tích bài viết.',
+            onQuotaUpdate: ({ aiCallsUsed }) => {
+              if (typeof aiCallsUsed === 'number') setTrialAiCallsUsed(aiCallsUsed);
+            },
+          }
+        );
 
-        const data = (await res.json()) as {
-          analysis?: StepMentorAnalysis;
-          aiCallsUsed?: number;
-          error?: string;
-        };
-
-        if (!res.ok || !data.analysis) {
-          throw new Error(data.error || 'Trợ lý theo bước chưa thể phân tích bài viết.');
+        if (!data.analysis) {
+          throw new Error('Trợ lý theo bước chưa thể phân tích bài viết.');
         }
 
-        if (typeof data.aiCallsUsed === 'number') {
-          setTrialAiCallsUsed(data.aiCallsUsed);
-        }
         lastMentorSignatureRef.current[projectId] = signature;
         setStepMentorByProject((prev) => ({ ...prev, [projectId]: data.analysis! }));
       } catch (err) {
@@ -849,7 +1123,11 @@ export default function App() {
     );
   };
 
-  const handleUpdateDraft = async (projectId: string, draftText: string) => {
+  const handleUpdateDraft = async (
+    projectId: string,
+    draftText: string,
+    options?: { skipAutoMentor?: boolean }
+  ) => {
     if (!firebaseUser) return;
     const project = projects.find((p) => p.id === projectId);
     const safeDraft = isPendingTrial
@@ -863,7 +1141,7 @@ export default function App() {
       isPendingTrial,
       enforceDailyLimit: !isAdmin,
     });
-    if (autoFollowSteps && countWords(safeDraft) >= 15) {
+    if (!options?.skipAutoMentor && autoFollowSteps && countWords(safeDraft) >= 15) {
       void runStepMentorAnalysis(
         projectId,
         'Học sinh vừa lưu bản nháp bài viết',
@@ -917,10 +1195,11 @@ export default function App() {
   const handleSaveMap = async (
     projectId: string,
     nodes: ArgumentNode[],
-    edges: ArgumentEdge[]
+    edges: ArgumentEdge[],
+    options?: { skipAutoMentor?: boolean }
   ) => {
     await updateEssayFields(projectId, { nodes, edges }, { isPendingTrial });
-    if (autoFollowSteps && nodes.length >= 2) {
+    if (!options?.skipAutoMentor && autoFollowSteps && nodes.length >= 2) {
       void runStepMentorAnalysis(
         projectId,
         'Học sinh vừa cập nhật Bản đồ Lập luận',
@@ -939,36 +1218,30 @@ export default function App() {
       );
     }
 
-    const token = await auth.currentUser.getIdToken();
-    const deviceId = await getOrCreateClientDeviceId();
-
-    const res = await fetch('/api/ai/scaffold', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        'x-device-id': deviceId,
-      },
-      body: JSON.stringify({
+    const data = await postAiJson<{
+      interaction?: SocraticInteraction;
+      aiCallsUsed?: number;
+    }>(
+      '/api/ai/scaffold',
+      {
         topicPrompt: project.topicPrompt,
         nodes: project.nodes,
         edges: project.edges,
         draftText: project.draftText,
         studentQuestionOrGoal,
         stanceGroup: project.stanceGroup,
-      }),
-    });
+      },
+      {
+        getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+        fallbackErrorMessage: 'Không thể tạo câu hỏi gợi mở Socrates.',
+        onQuotaUpdate: ({ aiCallsUsed }) => {
+          if (typeof aiCallsUsed === 'number') setTrialAiCallsUsed(aiCallsUsed);
+        },
+      }
+    );
 
-    const data = (await res.json()) as {
-      interaction?: SocraticInteraction;
-      aiCallsUsed?: number;
-      error?: string;
-    };
-    if (!res.ok || !data.interaction) {
-      throw new Error(data.error || 'Không thể tạo câu hỏi gợi mở Socrates.');
-    }
-    if (typeof data.aiCallsUsed === 'number') {
-      setTrialAiCallsUsed(data.aiCallsUsed);
+    if (!data.interaction) {
+      throw new Error('Không thể tạo câu hỏi gợi mở Socrates.');
     }
 
     await updateEssayFields(
@@ -986,25 +1259,8 @@ export default function App() {
     if (!project || !targetNode || !auth.currentUser) {
       throw new Error('Không tìm thấy nút lập luận để chất vấn.');
     }
-    const token = await auth.currentUser.getIdToken();
-    const deviceId = await getOrCreateClientDeviceId();
 
-    const res = await fetch('/api/ai/probe-node', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        'x-device-id': deviceId,
-      },
-      body: JSON.stringify({
-        topicPrompt: project.topicPrompt,
-        targetNode,
-        nodes: project.nodes,
-        edges: project.edges,
-      }),
-    });
-
-    const data = (await res.json()) as {
+    const data = await postAiJson<{
       probe?: {
         diagnosticSummary: string;
         probeQuestion: string;
@@ -1013,13 +1269,25 @@ export default function App() {
       };
       interaction?: SocraticInteraction;
       aiCallsUsed?: number;
-      error?: string;
-    };
-    if (!res.ok || !data.probe || !data.interaction) {
-      throw new Error(data.error || 'Không thể chất vấn nút lập luận.');
-    }
-    if (typeof data.aiCallsUsed === 'number') {
-      setTrialAiCallsUsed(data.aiCallsUsed);
+    }>(
+      '/api/ai/probe-node',
+      {
+        topicPrompt: project.topicPrompt,
+        targetNode,
+        nodes: project.nodes,
+        edges: project.edges,
+      },
+      {
+        getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+        fallbackErrorMessage: 'Không thể chất vấn nút lập luận.',
+        onQuotaUpdate: ({ aiCallsUsed }) => {
+          if (typeof aiCallsUsed === 'number') setTrialAiCallsUsed(aiCallsUsed);
+        },
+      }
+    );
+
+    if (!data.probe || !data.interaction) {
+      throw new Error('Không thể chất vấn nút lập luận.');
     }
 
     const updatedNodes = project.nodes.map((n) =>
@@ -1048,27 +1316,22 @@ export default function App() {
       if (!auth.currentUser) {
         throw new Error('Vui lòng đăng nhập để sử dụng gợi ý chủ đề bằng AI.');
       }
-      const token = await auth.currentUser.getIdToken();
-      const deviceId = await getOrCreateClientDeviceId();
-      const res = await fetch('/api/ai/suggest-topics', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          'x-device-id': deviceId,
-        },
-        body: JSON.stringify({ interestOrArea, existingTopics }),
-      });
-      const data = (await res.json()) as {
+      const data = await postAiJson<{
         topics?: SuggestedTopicItem[];
         aiCallsUsed?: number;
-        error?: string;
-      };
-      if (!res.ok || !Array.isArray(data.topics)) {
-        throw new Error(data.error || 'Hiện không thể gợi ý chủ đề nghị luận mới.');
-      }
-      if (typeof data.aiCallsUsed === 'number') {
-        setTrialAiCallsUsed(data.aiCallsUsed);
+      }>(
+        '/api/ai/suggest-topics',
+        { interestOrArea, existingTopics },
+        {
+          getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+          fallbackErrorMessage: 'Hiện không thể gợi ý chủ đề nghị luận mới.',
+          onQuotaUpdate: ({ aiCallsUsed }) => {
+            if (typeof aiCallsUsed === 'number') setTrialAiCallsUsed(aiCallsUsed);
+          },
+        }
+      );
+      if (!Array.isArray(data.topics)) {
+        throw new Error('Hiện không thể gợi ý chủ đề nghị luận mới.');
       }
       return data.topics;
     },
@@ -1085,34 +1348,29 @@ export default function App() {
       if (!project || !auth.currentUser) {
         throw new Error('Không tìm thấy bài viết đang mở để gợi ý ý tưởng.');
       }
-      const token = await auth.currentUser.getIdToken();
-      const deviceId = await getOrCreateClientDeviceId();
-      const res = await fetch('/api/ai/suggest-ideas', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          'x-device-id': deviceId,
-        },
-        body: JSON.stringify({
+      const data = await postAiJson<{
+        suggestion?: WritingIdeaSuggestionResult;
+        aiCallsUsed?: number;
+      }>(
+        '/api/ai/suggest-ideas',
+        {
           topicTitle: project.topicTitle,
           topicPrompt: project.topicPrompt,
           nodes: project.nodes,
           draftText,
           stuckNote,
           stanceGroup: project.stanceGroup,
-        }),
-      });
-      const data = (await res.json()) as {
-        suggestion?: WritingIdeaSuggestionResult;
-        aiCallsUsed?: number;
-        error?: string;
-      };
-      if (!res.ok || !data.suggestion) {
-        throw new Error(data.error || 'Hiện không thể gợi ý ý tưởng viết tiếp.');
-      }
-      if (typeof data.aiCallsUsed === 'number') {
-        setTrialAiCallsUsed(data.aiCallsUsed);
+        },
+        {
+          getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+          fallbackErrorMessage: 'Hiện không thể gợi ý ý tưởng viết tiếp.',
+          onQuotaUpdate: ({ aiCallsUsed }) => {
+            if (typeof aiCallsUsed === 'number') setTrialAiCallsUsed(aiCallsUsed);
+          },
+        }
+      );
+      if (!data.suggestion) {
+        throw new Error('Hiện không thể gợi ý ý tưởng viết tiếp.');
       }
       return data.suggestion;
     },
@@ -1125,34 +1383,29 @@ export default function App() {
       if (!project || !auth.currentUser) {
         throw new Error('Không tìm thấy bài viết hoặc nút Luận điểm để đặt câu hỏi.');
       }
-      const token = await auth.currentUser.getIdToken();
-      const deviceId = await getOrCreateClientDeviceId();
-      const res = await fetch('/api/ai/thesis-questions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          'x-device-id': deviceId,
-        },
-        body: JSON.stringify({
+      const data = await postAiJson<{
+        checks?: ThesisAssumptionCheck[];
+        aiCallsUsed?: number;
+      }>(
+        '/api/ai/thesis-questions',
+        {
           topicPrompt: project.topicPrompt,
           nodeType: node.type,
           nodeTitle: node.title,
           nodeReasoning: node.reasoning,
           warrantNote: node.warrantNote,
           existingQuestions: (node.assumptionChecks || []).map((c) => c.question),
-        }),
-      });
-      const data = (await res.json()) as {
-        checks?: ThesisAssumptionCheck[];
-        aiCallsUsed?: number;
-        error?: string;
-      };
-      if (!res.ok || !Array.isArray(data.checks)) {
-        throw new Error(data.error || 'Hiện không thể đặt câu hỏi kiểm chứng cho Luận điểm.');
-      }
-      if (typeof data.aiCallsUsed === 'number') {
-        setTrialAiCallsUsed(data.aiCallsUsed);
+        },
+        {
+          getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+          fallbackErrorMessage: 'Hiện không thể đặt câu hỏi kiểm chứng cho Luận điểm.',
+          onQuotaUpdate: ({ aiCallsUsed }) => {
+            if (typeof aiCallsUsed === 'number') setTrialAiCallsUsed(aiCallsUsed);
+          },
+        }
+      );
+      if (!Array.isArray(data.checks)) {
+        throw new Error('Hiện không thể đặt câu hỏi kiểm chứng cho Luận điểm.');
       }
       return data.checks;
     },
@@ -1170,34 +1423,29 @@ export default function App() {
       if (!project || !auth.currentUser) {
         throw new Error('Không tìm thấy bài viết để chấm độ chính xác giả định.');
       }
-      const token = await auth.currentUser.getIdToken();
-      const deviceId = await getOrCreateClientDeviceId();
-      const res = await fetch('/api/ai/rate-assumption', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          'x-device-id': deviceId,
-        },
-        body: JSON.stringify({
+      const data = await postAiJson<{
+        rating?: AssumptionRating;
+        aiCallsUsed?: number;
+      }>(
+        '/api/ai/rate-assumption',
+        {
           topicPrompt: project.topicPrompt,
           nodeTitle: node.title,
           nodeReasoning: node.reasoning,
           targetAssumption: check.targetAssumption,
           question: check.question,
           studentAnswer,
-        }),
-      });
-      const data = (await res.json()) as {
-        rating?: AssumptionRating;
-        aiCallsUsed?: number;
-        error?: string;
-      };
-      if (!res.ok || !data.rating) {
-        throw new Error(data.error || 'Hiện không thể chấm độ chính xác của giả định.');
-      }
-      if (typeof data.aiCallsUsed === 'number') {
-        setTrialAiCallsUsed(data.aiCallsUsed);
+        },
+        {
+          getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+          fallbackErrorMessage: 'Hiện không thể chấm độ chính xác của giả định.',
+          onQuotaUpdate: ({ aiCallsUsed }) => {
+            if (typeof aiCallsUsed === 'number') setTrialAiCallsUsed(aiCallsUsed);
+          },
+        }
+      );
+      if (!data.rating) {
+        throw new Error('Hiện không thể chấm độ chính xác của giả định.');
       }
       return data.rating;
     },
@@ -1220,36 +1468,479 @@ export default function App() {
       if (!project || !auth.currentUser) {
         throw new Error('Không tìm thấy bài viết để tạo sơ đồ câu hỏi dẫn dắt.');
       }
-      const token = await auth.currentUser.getIdToken();
-      const deviceId = await getOrCreateClientDeviceId();
-      const res = await fetch('/api/ai/guided-mindmap', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          'x-device-id': deviceId,
-        },
-        body: JSON.stringify({
+      const data = await postAiJson<{
+        guidedMap?: GuidedQuestionMap;
+        aiCallsUsed?: number;
+      }>(
+        '/api/ai/guided-mindmap',
+        {
           topicTitle: project.topicTitle,
           topicPrompt: project.topicPrompt,
           stanceGroup: project.stanceGroup ?? null,
           completedAnswers,
-        }),
-      });
-      const data = (await res.json()) as {
-        guidedMap?: GuidedQuestionMap;
-        aiCallsUsed?: number;
-        error?: string;
-      };
-      if (!res.ok || !data.guidedMap) {
-        throw new Error(data.error || 'Hiện chưa thể tạo sơ đồ câu hỏi dẫn dắt bằng AI.');
-      }
-      if (typeof data.aiCallsUsed === 'number') {
-        setTrialAiCallsUsed(data.aiCallsUsed);
+        },
+        {
+          getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+          fallbackErrorMessage: 'Hiện chưa thể tạo sơ đồ câu hỏi dẫn dắt bằng AI.',
+          onQuotaUpdate: ({ aiCallsUsed }) => {
+            if (typeof aiCallsUsed === 'number') setTrialAiCallsUsed(aiCallsUsed);
+          },
+        }
+      );
+      if (!data.guidedMap) {
+        throw new Error('Hiện chưa thể tạo sơ đồ câu hỏi dẫn dắt bằng AI.');
       }
       return data.guidedMap;
     },
     [projects]
+  );
+
+  const handleSuggestTopicEvidence = useCallback(
+    async (params: {
+      topicTitle: string;
+      topicPrompt: string;
+      stanceGroup?: StanceGroup;
+      focusStageLabel?: string;
+    }): Promise<TopicEvidenceSuggestion[]> => {
+      if (!auth.currentUser) {
+        throw new Error('Em cần đăng nhập để sử dụng tính năng gợi ý bằng chứng AI.');
+      }
+      const data = await postAiJson<{
+        evidences?: TopicEvidenceSuggestion[];
+        aiCallsUsed?: number;
+      }>(
+        '/api/ai/suggest-evidence',
+        {
+          topicTitle: params.topicTitle,
+          topicPrompt: params.topicPrompt,
+          stanceGroup: params.stanceGroup ?? null,
+          focusStageLabel: params.focusStageLabel ?? '',
+        },
+        {
+          getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+          fallbackErrorMessage: 'Hiện chưa thể tạo gợi ý bằng chứng cho đề này.',
+          onQuotaUpdate: ({ aiCallsUsed }) => {
+            if (typeof aiCallsUsed === 'number') setTrialAiCallsUsed(aiCallsUsed);
+          },
+        }
+      );
+      return Array.isArray(data.evidences) ? data.evidences : [];
+    },
+    []
+  );
+
+  const handleReviewGuidedAnswer = useCallback(
+    async (params: {
+      topicTitle: string;
+      topicPrompt: string;
+      stanceGroup?: StanceGroup;
+      stageLabel: string;
+      question: string;
+      studentAnswer: string;
+      currentNodeType?: GuidedAssignableNodeType;
+      subAnswersSummary?: string;
+    }): Promise<GuidedAnswerReview> => {
+      if (!auth.currentUser) {
+        throw new Error('Em cần đăng nhập để AI nhận xét câu trả lời.');
+      }
+      const data = await postAiJson<{
+        review?: GuidedAnswerReview;
+        aiCallsUsed?: number;
+      }>(
+        '/api/ai/review-guided-answer',
+        {
+          topicTitle: params.topicTitle,
+          topicPrompt: params.topicPrompt,
+          stanceGroup: params.stanceGroup ?? null,
+          stageLabel: params.stageLabel,
+          question: params.question,
+          studentAnswer: params.studentAnswer,
+          currentNodeType: params.currentNodeType ?? null,
+          subAnswersSummary: params.subAnswersSummary ?? '',
+        },
+        {
+          getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+          fallbackErrorMessage: 'Hiện chưa thể nhận xét câu trả lời lúc này.',
+          onQuotaUpdate: ({ aiCallsUsed }) => {
+            if (typeof aiCallsUsed === 'number') setTrialAiCallsUsed(aiCallsUsed);
+          },
+        }
+      );
+      if (!data.review) {
+        throw new Error('Hiện chưa thể nhận xét câu trả lời lúc này.');
+      }
+      return data.review;
+    },
+    []
+  );
+
+  // Kho Tri Thức: Nếu Firestore chưa có thẻ nào thì hiển thị bộ 6 thẻ chuẩn đã phê duyệt mặc định
+  const effectiveKnowledgeCards = useMemo<KnowledgeCard[]>(
+    () => (firestoreKnowledgeCards.length > 0 ? firestoreKnowledgeCards : STARTER_KNOWLEDGE_CARDS),
+    [firestoreKnowledgeCards]
+  );
+
+  // Chỉ các thẻ ĐÃ PHÊ DUYỆT mới được hiển thị cho học sinh và gửi sang AI (chỉ đọc)
+  const approvedKnowledgeCards = useMemo<KnowledgeCard[]>(
+    () => effectiveKnowledgeCards.filter((c) => c.status === 'approved'),
+    [effectiveKnowledgeCards]
+  );
+
+  const handleSaveKnowledgeCard = useCallback(
+    async (payload: {
+      id?: string;
+      skillCode: string;
+      branch: KnowledgeBranch;
+      title: string;
+      summary: string;
+      coreRule: string;
+      example: string;
+      commonMistake: string;
+      status: KnowledgeCardStatus;
+    }) => {
+      if (!firebaseUser || !isEducatorOrAdmin) {
+        throw new Error('Chỉ Giáo viên hoặc Quản trị viên mới được chỉnh sửa thẻ kiến thức chuẩn.');
+      }
+      await saveKnowledgeCardInFirestore(
+        firebaseUser.uid,
+        profile?.displayName || firebaseUser.displayName || 'Giáo viên IdeaFlow',
+        payload
+      );
+    },
+    [firebaseUser, isEducatorOrAdmin, profile?.displayName]
+  );
+
+  const handleToggleKnowledgeApproval = useCallback(
+    async (cardId: string, nextStatus: KnowledgeCardStatus) => {
+      if (!firebaseUser || !isEducatorOrAdmin) {
+        throw new Error('Chỉ Giáo viên hoặc Quản trị viên mới được phê duyệt thẻ kiến thức.');
+      }
+      await toggleKnowledgeCardStatusInFirestore(
+        firebaseUser.uid,
+        profile?.displayName || firebaseUser.displayName || 'Giáo viên IdeaFlow',
+        cardId,
+        nextStatus
+      );
+    },
+    [firebaseUser, isEducatorOrAdmin, profile?.displayName]
+  );
+
+  const handleDeleteKnowledgeCard = useCallback(
+    async (cardId: string) => {
+      if (!firebaseUser || !isEducatorOrAdmin) {
+        throw new Error('Chỉ Giáo viên hoặc Quản trị viên mới được xóa thẻ kiến thức.');
+      }
+      await deleteKnowledgeCardInFirestore(cardId);
+    },
+    [firebaseUser, isEducatorOrAdmin]
+  );
+
+  const handleSeedStarterKnowledgeCards = useCallback(async () => {
+    if (!firebaseUser || !isEducatorOrAdmin) {
+      throw new Error('Chỉ Giáo viên hoặc Quản trị viên mới được nạp bộ thẻ kiến thức chuẩn.');
+    }
+    return seedStarterKnowledgeCardsToFirestore(
+      firebaseUser.uid,
+      profile?.displayName || firebaseUser.displayName || 'Giáo viên IdeaFlow',
+      STARTER_KNOWLEDGE_CARDS
+    );
+  }, [firebaseUser, isEducatorOrAdmin, profile?.displayName]);
+
+  // AI chỉ đọc danh sách thẻ đã phê duyệt để gợi ý mã kĩ năng phù hợp, không bao giờ tự sửa kiến thức chuẩn
+  const handleRecommendKnowledgeCard = useCallback(
+    async (context: KnowledgeRecommendContext): Promise<KnowledgeRecommendation | null> => {
+      if (approvedKnowledgeCards.length === 0) return null;
+
+      const buildFallback = (): KnowledgeRecommendation | null => {
+        const picked = pickFallbackApprovedCard(approvedKnowledgeCards, {
+          stageLabel: context.stageLabel,
+          currentQuestion: context.currentQuestion,
+          currentText: context.currentText,
+          workspaceContext: context.workspaceContext,
+        });
+        if (!picked) return null;
+        return {
+          cardId: picked.card.id,
+          skillCode: picked.card.skillCode,
+          detectedDifficulty: picked.detectedDifficulty,
+          reason: picked.reason,
+          triggerType: context.triggerType,
+          source: 'fallback',
+          recommendedAt: new Date().toISOString(),
+        };
+      };
+
+      // Khi bộ đếm nghỉ 30 giây kích hoạt, chọn thẻ kiến thức chuẩn hoàn toàn cục bộ (0 lượt gọi Gemini API).
+      // Chỉ gọi API /api/ai/recommend-knowledge khi học sinh chủ động bấm nút yêu cầu AI gợi ý.
+      if (!auth.currentUser || context.triggerType === 'idle_30s') {
+        return buildFallback();
+      }
+
+      try {
+        const data = await postAiJson<{
+          recommendation?: KnowledgeRecommendation;
+          aiCallsUsed?: number;
+        }>(
+          '/api/ai/recommend-knowledge',
+          {
+            topicTitle: context.topicTitle,
+            topicPrompt: context.topicPrompt,
+            workspaceContext: context.workspaceContext,
+            stageLabel: context.stageLabel,
+            currentQuestion: context.currentQuestion,
+            currentText: context.currentText,
+            triggerType: context.triggerType,
+            approvedCards: approvedKnowledgeCards.map((c) => ({
+              id: c.id,
+              skillCode: c.skillCode,
+              branch: c.branch,
+              title: c.title,
+              summary: c.summary,
+              status: 'approved',
+            })),
+          },
+          {
+            getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+            fallbackErrorMessage: 'Hiện không thể đề xuất thẻ kiến thức phù hợp.',
+            onQuotaUpdate: ({ aiCallsUsed }) => {
+              if (typeof aiCallsUsed === 'number') setTrialAiCallsUsed(aiCallsUsed);
+            },
+          }
+        );
+        if (
+          data.recommendation &&
+          approvedKnowledgeCards.some((c) => c.id === data.recommendation?.cardId)
+        ) {
+          return data.recommendation;
+        }
+        return buildFallback();
+      } catch {
+        return buildFallback();
+      }
+    },
+    [approvedKnowledgeCards]
+  );
+
+  // --- 4-Stage IdeaFlow Practice Engine Handlers ---
+  const handleSavePracticeSession = useCallback(
+    async (projectId: string, practiceSession: IdeaFlowPracticeSession) => {
+      await updateEssayFields(projectId, { practiceSession }, { isPendingTrial });
+    },
+    [isPendingTrial]
+  );
+
+  const callPracticeApi = useCallback(
+    async <TResponse,>(
+      endpoint: string,
+      payload: unknown,
+      fallbackError: string,
+      options?: { bypassClientDedup?: boolean }
+    ): Promise<TResponse> => {
+      if (!auth.currentUser) {
+        throw new Error('Vui lòng đăng nhập để sử dụng công cụ Luyện Tư Duy.');
+      }
+      if (isPendingTrial && trialAiCallsUsed >= TRIAL_LIMITS.maxAiCalls) {
+        throw new Error(
+          `Chế độ dùng thử chỉ hỗ trợ tối đa ${TRIAL_LIMITS.maxAiCalls} lượt AI.`
+        );
+      }
+      return postAiJson<TResponse>(endpoint, payload, {
+        getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+        fallbackErrorMessage: fallbackError,
+        bypassClientDedup: options?.bypassClientDedup,
+        onQuotaUpdate: ({ aiCallsUsed }) => {
+          if (typeof aiCallsUsed === 'number') setTrialAiCallsUsed(aiCallsUsed);
+        },
+      });
+    },
+    [isPendingTrial, trialAiCallsUsed]
+  );
+
+  const handlePracticeStage1 = useCallback(
+    async (params: { topicPrompt: string; stanceGroup?: StanceGroup }) => {
+      const data = await callPracticeApi<{
+        problemAnalysis: PracticeProblemAnalysis;
+        diagnosticQuiz: PracticeDiagnosticQuestion[];
+        suggestedBranches?: PracticeThinkingBranch[];
+      }>(
+        '/api/ai/practice/stage1',
+        params,
+        'Hiện không thể phân tích đề bài cho Giai đoạn 1.'
+      );
+      return {
+        problemAnalysis: data.problemAnalysis,
+        diagnosticQuiz: data.diagnosticQuiz,
+        suggestedBranches: data.suggestedBranches,
+      };
+    },
+    [callPracticeApi]
+  );
+
+  const handlePracticeStage2 = useCallback(
+    async (params: {
+      topicPrompt: string;
+      problemAnalysis: PracticeProblemAnalysis;
+      studentRestatement: string;
+      stanceGroup?: StanceGroup;
+      regenerate?: boolean;
+    }) => {
+      const data = await callPracticeApi<{ branches: PracticeThinkingBranch[] }>(
+        '/api/ai/practice/stage2',
+        params,
+        'Hiện không thể tạo các nhánh tư duy cho Giai đoạn 2.',
+        { bypassClientDedup: Boolean(params.regenerate) }
+      );
+      return data.branches;
+    },
+    [callPracticeApi]
+  );
+
+  const handlePracticeStage3Question = useCallback(
+    async (params: {
+      topicPrompt: string;
+      problemAnalysis?: PracticeProblemAnalysis;
+      studentRestatement?: string;
+      branch: {
+        direction: PracticeDirectionId;
+        title: string;
+        guidingHint?: string;
+        targetQuestionCount: number;
+        answeredSummaries: Array<{ prompt: string; format: string; studentAnswer: string }>;
+      };
+      masteredAspects: string[];
+      mustIncludeSelfExpression: boolean;
+    }) => {
+      const data = await callPracticeApi<{ question: PracticeAdaptiveQuestion }>(
+        '/api/ai/practice/stage3-question',
+        params,
+        'Hiện không thể tạo câu hỏi thích ứng cho nhánh này.'
+      );
+      return data.question;
+    },
+    [callPracticeApi]
+  );
+
+  const handlePracticeStage4Analyze = useCallback(
+    async (params: {
+      topicPrompt: string;
+      problemAnalysis?: PracticeProblemAnalysis;
+      studentRestatement?: string;
+      branch: {
+        direction: PracticeDirectionId;
+        title: string;
+        targetQuestionCount: number;
+        answeredSummaries: Array<{ prompt: string; format: string; studentAnswer: string }>;
+      };
+      question: {
+        questionType: PracticeQuestionType;
+        format: PracticeQuestionFormat;
+        prompt: string;
+        expectedReference?: string;
+      };
+      studentAnswerSummary: string;
+      masteredAspects: string[];
+      remainingSlots: number;
+      hasSelfExpressionTask: boolean;
+      currentSupportLevel: SupportLevel;
+      clarificationTurns: number;
+    }) => {
+      const data = await callPracticeApi<{
+        analysis: PracticeAnswerAnalysis;
+        strategyDecision?: PracticeStrategyDecision;
+        conciseFeedback?: PracticeConciseFeedback;
+        branchMastered: boolean;
+        nextQuestion: PracticeAdaptiveQuestion | null;
+      }>(
+        '/api/ai/practice/stage4-analyze',
+        params,
+        'Hiện không thể phân tích câu trả lời lúc này.'
+      );
+      return {
+        analysis: data.analysis,
+        strategyDecision: data.strategyDecision,
+        conciseFeedback: data.conciseFeedback,
+        branchMastered: data.branchMastered,
+        nextQuestion: data.nextQuestion,
+      };
+    },
+    [callPracticeApi]
+  );
+
+  const handlePracticeSupportStep = useCallback(
+    async (params: {
+      topicPrompt: string;
+      branchTitle: string;
+      currentQuestion: string;
+      currentDraft?: string;
+      targetLevel: SupportLevel;
+      previousSupports?: Array<{ level: number; content: string }>;
+    }) => {
+      const data = await callPracticeApi<{ supportStep: PracticeSupportStep }>(
+        '/api/ai/practice/support-step',
+        params,
+        'Hiện không thể tạo nội dung hỗ trợ thích ứng lúc này.'
+      );
+      return data.supportStep;
+    },
+    [callPracticeApi]
+  );
+
+  const handlePracticeSuggestPhrasing = useCallback(
+    async (params: {
+      topicPrompt: string;
+      branchTitle: string;
+      studentIdeaText: string;
+    }) => {
+      const data = await callPracticeApi<{
+        suggestion: { suggestedText: string; rationale: string };
+      }>(
+        '/api/ai/practice/suggest-phrasing',
+        params,
+        'Hiện không thể tạo gợi ý diễn đạt lúc này.'
+      );
+      return data.suggestion;
+    },
+    [callPracticeApi]
+  );
+
+  // --- Tavily-Powered Evidence Explorer Handler ---
+  const handleExploreEvidence = useCallback(
+    async (params: {
+      topic: string;
+      stanceGroup?: StanceGroup;
+      recencyFilter: EvidenceRecencyFilter;
+      sourceFilter: EvidenceSourceFilter;
+      forceRefresh?: boolean;
+    }): Promise<EvidenceExplorerResult> => {
+      if (!auth.currentUser) {
+        throw new Error('Vui lòng đăng nhập để sử dụng công cụ Khám Phá Bằng Chứng.');
+      }
+      if (isPendingTrial && trialAiCallsUsed >= TRIAL_LIMITS.maxAiCalls) {
+        throw new Error(
+          `Chế độ dùng thử chỉ hỗ trợ tối đa ${TRIAL_LIMITS.maxAiCalls} lượt nghiên cứu AI.`
+        );
+      }
+      const data = await postAiJson<{ result: EvidenceExplorerResult }>(
+        '/api/evidence/explore',
+        {
+          topic: params.topic,
+          stanceGroup: params.stanceGroup,
+          recencyFilter: params.recencyFilter,
+          sourceFilter: params.sourceFilter,
+          forceRefresh: Boolean(params.forceRefresh),
+        },
+        {
+          getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+          fallbackErrorMessage: 'Hiện không thể tìm kiếm và tổng hợp bằng chứng lúc này.',
+          bypassClientDedup: Boolean(params.forceRefresh),
+          onQuotaUpdate: ({ aiCallsUsed }) => {
+            if (typeof aiCallsUsed === 'number') setTrialAiCallsUsed(aiCallsUsed);
+          },
+        }
+      );
+      return data.result;
+    },
+    [isPendingTrial, trialAiCallsUsed]
   );
 
   const handleRespondSocratic = async (
@@ -1606,11 +2297,16 @@ export default function App() {
           badgeCount: awaitingTeacherReviewCount,
           icon: MessageSquareText,
         },
+        { id: 'evidence', label: 'Khám Phá Bằng Chứng', icon: FileSearch },
+        { id: 'knowledge', label: 'Kho Tri Thức', icon: BookOpenCheck },
         { id: 'research', label: 'Nghiên Cứu Khoa Học', icon: FlaskConical },
       ]
     : [
         { id: 'studio', label: 'Góc Học Sinh', icon: BookOpen },
+        { id: 'practice', label: 'Luyện Tư Duy', icon: Compass },
         { id: 'map', label: 'Bản Đồ Lập Luận', icon: GitBranch },
+        { id: 'evidence', label: 'Khám Phá Bằng Chứng', icon: FileSearch },
+        { id: 'knowledge', label: 'Kho Tri Thức', icon: BookOpenCheck },
         ...(isAdmin
           ? [
               ...(adminHasTeacherPermission
@@ -1959,14 +2655,32 @@ export default function App() {
               setAuthRefreshTick((t) => t + 1);
             }}
           />
+        ) : activeSecurityChallenge && !isAdmin ? (
+          <Suspense fallback={<LazyViewFallback label="Đang mở xác minh bảo mật bổ sung..." />}>
+            <StepUpVerificationModal
+              firebaseUser={firebaseUser}
+              challenge={activeSecurityChallenge}
+              riskScore={sessionRiskInfo.score}
+              riskLevel={sessionRiskInfo.level}
+              riskSignals={sessionRiskInfo.signals}
+              onVerified={() => {
+                setActiveSecurityChallenge(null);
+                setSessionRiskInfo((prev) => ({ ...prev, score: 15, level: 'low', signals: [] }));
+                void handleRefreshApprovalStatus();
+              }}
+              onSignOut={handleSignOut}
+            />
+          </Suspense>
         ) : !canAccessWorkspace ? (
-          <PendingApprovalGate
-            firebaseUser={firebaseUser}
-            profile={profile}
-            securityBlockMessage={securityBlockedError}
-            onRefreshStatus={handleRefreshApprovalStatus}
-            onSignOut={handleSignOut}
-          />
+          <Suspense fallback={<LazyViewFallback label="Đang tải trạng thái tài khoản..." />}>
+            <PendingApprovalGate
+              firebaseUser={firebaseUser}
+              profile={profile}
+              securityBlockMessage={securityBlockedError}
+              onRefreshStatus={handleRefreshApprovalStatus}
+              onSignOut={handleSignOut}
+            />
+          </Suspense>
         ) : dataLoading ? (
           <div className="mx-auto max-w-[1400px] px-6 py-16 text-center text-sm text-[#4B646B]">
             Đang tải dữ liệu học tập từ Cloud Firestore...
@@ -1986,25 +2700,22 @@ export default function App() {
           <>
             {isPendingTrial && (
               <div className="mx-auto max-w-[1400px] px-6 pt-5">
-                <div className="flex flex-col gap-2 rounded-xl border border-[#D9B67D] bg-[#FCF9F2] px-5 py-3.5 text-xs text-[#6E471B] shadow-xs lg:flex-row lg:items-center lg:justify-between">
-                  <div className="flex items-start gap-2.5">
-                    <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#9A6324]" />
-                    <div>
-                      <span className="font-semibold">
-                        Chế độ Học thử Giới hạn (Chưa cần chờ duyệt):
-                      </span>{' '}
-                      Em có thể trải nghiệm ngay lập tức. Khi Quản trị viên xác nhận tài khoản là học sinh thật, toàn bộ giới hạn tài nguyên sẽ được mở khóa.
-                      {sessionTelemetry?.isFlagged && (
-                        <span className="mt-1 flex items-center gap-1 font-medium text-rose-700">
-                          <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                          Hệ thống ghi nhận nhiều tài khoản dùng thử từ cùng IP/thiết bị; lượt AI có thể bị siết chặt để tránh lách giới hạn.
-                        </span>
-                      )}
-                    </div>
+                <div className="flex flex-col gap-2 rounded-xl border border-[#D9B67D] bg-[#FCF9F2] px-4 py-2.5 text-xs text-[#6E471B] shadow-xs lg:flex-row lg:items-center lg:justify-between">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="h-4 w-4 shrink-0 text-[#9A6324]" />
+                    <span>
+                      <span className="font-semibold">Chế độ Học thử</span> · Mở khóa toàn bộ sau khi được duyệt.
+                    </span>
+                    {sessionTelemetry?.isFlagged && (
+                      <span className="inline-flex items-center gap-1 font-medium text-rose-700">
+                        <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                        Giới hạn lượt AI đang được siết chặt.
+                      </span>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] font-semibold text-[#8B581E] tabular-nums shrink-0">
                     <span>
-                      Đề tài: {projects.length}/{TRIAL_LIMITS.maxEssays}
+                      Đề: {projects.length}/{TRIAL_LIMITS.maxEssays}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>
@@ -2012,11 +2723,11 @@ export default function App() {
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>
-                      Cột mốc: {activeProject?.revisions.length ?? 0}/{TRIAL_LIMITS.maxRevisions}
+                      Lưu: {activeProject?.revisions.length ?? 0}/{TRIAL_LIMITS.maxRevisions}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>
-                      Socrates: {activeProject?.socraticHistory.length ?? 0}/
+                      Hỏi đáp: {activeProject?.socraticHistory.length ?? 0}/
                       {TRIAL_LIMITS.maxSocraticSessions}
                     </span>
                     <span aria-hidden="true">·</span>
@@ -2028,7 +2739,7 @@ export default function App() {
               </div>
             )}
 
-            {(activeTab === 'studio' || activeTab === 'map') && !activeProject && (
+            {(activeTab === 'studio' || activeTab === 'practice' || activeTab === 'map') && !activeProject && (
               <div className="mx-auto max-w-4xl space-y-6 px-6 py-10">
                 <StudentClassGroupBar
                   joinedClasses={studentEnrollments}
@@ -2040,20 +2751,18 @@ export default function App() {
                 <div className="overflow-hidden rounded-2xl border border-[#9CC7D4] bg-white p-8 text-center shadow-[0_12px_36px_rgba(46,125,150,0.08)]">
                   <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold text-[#2E6B4B]">
                     <span>
-                      Xin chào, {profile?.displayName || firebaseUser.displayName || 'Học sinh IdeaFlow'}
+                      Xin chào, {profile?.displayName || firebaseUser.displayName || 'Học sinh'}
                     </span>
                     {isAdmin && <RoleTitleBadge role="admin" />}
                     {isTeacher && <RoleTitleBadge role="teacher" />}
                   </div>
                   <h1 className="mt-2 font-display text-2xl font-bold text-[#12262B]">
-                    {isPendingTrial
-                      ? 'Bắt đầu trải nghiệm học thử IdeaFlow ngay'
-                      : 'Không gian viết bài của em đã sẵn sàng'}
+                    Bắt đầu bài nghị luận đầu tiên
                   </h1>
-                  <p className="mt-2 text-sm leading-relaxed text-[#435D64]">
+                  <p className="mt-1.5 text-sm text-[#435D64]">
                     {isPendingTrial
-                      ? `Em được trải nghiệm ngay ${TRIAL_LIMITS.maxEssays} đề tài nghị luận, tối đa ${TRIAL_LIMITS.maxNodes} nút bản đồ và ${TRIAL_LIMITS.maxAiCalls} lượt hỏi AI gợi mở trong khi chờ Quản trị viên xác nhận học sinh thật.`
-                      : 'Tài khoản của em đã được phê duyệt. Em có thể nhập Mã Nhóm Lớp ở phía trên để tham gia lớp của Giáo viên, và tạo chủ đề nghị luận xã hội đầu tiên để bắt đầu viết bài.'}
+                      ? `Học thử: ${TRIAL_LIMITS.maxEssays} đề tài · ${TRIAL_LIMITS.maxNodes} nút sơ đồ · ${TRIAL_LIMITS.maxAiCalls} lượt AI.`
+                      : 'Nhập mã lớp (nếu có) và chọn một chủ đề để bắt đầu viết.'}
                   </p>
                   <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                     <button
@@ -2066,7 +2775,7 @@ export default function App() {
                       className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-[#2E7D96] to-[#4A9369] px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:brightness-105"
                     >
                       <Plus className="h-4 w-4" />
-                      Khởi tạo Đề tài Nghị luận Đầu tiên
+                      Tạo chủ đề mới
                     </button>
                     <button
                       type="button"
@@ -2078,151 +2787,250 @@ export default function App() {
                       className="inline-flex items-center gap-2 rounded-lg border border-[#8FC4A3] bg-[#EFF8F2] px-4 py-2.5 text-sm font-semibold text-[#2E6B4B] shadow-xs hover:bg-[#DFEFE4]"
                     >
                       <Lightbulb className="h-4 w-4" />
-                      Chưa biết viết gì? Gợi ý chủ đề bằng AI
+                      Gợi ý chủ đề AI
                     </button>
                   </div>
                 </div>
               </div>
             )}
 
-            {activeTab === 'studio' && activeProject && (
-              <StudentStudio
-                projects={projects}
-                activeProject={activeProject}
-                isTrialMode={isPendingTrial}
-                trialAiCallsUsed={trialAiCallsUsed}
-                onAiCallsUpdated={setTrialAiCallsUsed}
-                onSelectProject={setActiveProjectId}
-                onUpdateDraft={handleUpdateDraft}
-                onSaveCheckpoint={handleSaveCheckpoint}
-                onAskSocratic={handleAskSocratic}
-                onRespondSocratic={handleRespondSocratic}
-                onConvertReflectionToNode={handleConvertReflectionToNode}
-                onResolveComment={handleResolveComment}
-                onOpenArgumentMap={(nodeId) => {
-                  setSelectedMapNodeId(nodeId ?? null);
-                  setActiveTab('map');
-                }}
-                onRequestChangeTopic={() => {
-                  setPromptModalMode('edit');
-                  setAutoOpenTopicSuggester(false);
-                  setNewPromptOpen(true);
-                }}
-                stepAnalysis={stepMentorByProject[activeProject.id] ?? null}
-                stepMentorLoading={Boolean(stepMentorLoadingByProject[activeProject.id])}
-                stepMentorError={stepMentorErrorByProject[activeProject.id] ?? null}
-                autoFollowSteps={autoFollowSteps}
-                onToggleAutoFollowSteps={(enabled) => {
-                  autoFollowTouchedRef.current = true;
-                  setAutoFollowSteps(enabled);
-                }}
-                onRunStepMentor={(projectId, recentAction) =>
-                  runStepMentorAnalysis(projectId, recentAction)
-                }
-                onAddNodeFromAssistant={handleAddNodeFromAssistant}
-                onSuggestWritingIdeas={handleSuggestWritingIdeas}
-                onSuggestTopics={handleSuggestTopics}
-                onApplySuggestedTopic={handleApplySuggestedTopic}
-                onSubmitForTeacherReview={handleSubmitForTeacherReview}
-                onWithdrawSubmission={handleWithdrawSubmission}
-                onChangeStanceGroup={handleChangeStanceGroup}
-                joinedClasses={studentEnrollments}
-                onJoinClassGroup={handleJoinClassGroup}
-                onLeaveClassGroup={handleLeaveClassGroup}
-                dailyParagraphsUsedToday={getEffectiveDailyParagraphs(profile)}
-                isDailyQuotaEnforced={!isAdmin}
-              />
-            )}
+            <Suspense fallback={<LazyViewFallback />}>
+              {activeTab === 'studio' && activeProject && (
+                <StudentStudio
+                  projects={projects}
+                  activeProject={activeProject}
+                  isTrialMode={isPendingTrial}
+                  trialAiCallsUsed={trialAiCallsUsed}
+                  onAiCallsUpdated={setTrialAiCallsUsed}
+                  onSelectProject={setActiveProjectId}
+                  onUpdateDraft={handleUpdateDraft}
+                  onSaveCheckpoint={handleSaveCheckpoint}
+                  onAskSocratic={handleAskSocratic}
+                  onRespondSocratic={handleRespondSocratic}
+                  onConvertReflectionToNode={handleConvertReflectionToNode}
+                  onResolveComment={handleResolveComment}
+                  onOpenArgumentMap={(nodeId) => {
+                    setSelectedMapNodeId(nodeId ?? null);
+                    setActiveTab('map');
+                  }}
+                  onRequestChangeTopic={() => {
+                    setPromptModalMode('edit');
+                    setAutoOpenTopicSuggester(false);
+                    setNewPromptOpen(true);
+                  }}
+                  stepAnalysis={stepMentorByProject[activeProject.id] ?? null}
+                  stepMentorLoading={Boolean(stepMentorLoadingByProject[activeProject.id])}
+                  stepMentorError={stepMentorErrorByProject[activeProject.id] ?? null}
+                  autoFollowSteps={autoFollowSteps}
+                  onToggleAutoFollowSteps={(enabled) => {
+                    autoFollowTouchedRef.current = true;
+                    setAutoFollowSteps(enabled);
+                  }}
+                  onRunStepMentor={(projectId, recentAction) =>
+                    runStepMentorAnalysis(projectId, recentAction)
+                  }
+                  onAddNodeFromAssistant={handleAddNodeFromAssistant}
+                  onSuggestWritingIdeas={handleSuggestWritingIdeas}
+                  onSuggestTopics={handleSuggestTopics}
+                  onApplySuggestedTopic={handleApplySuggestedTopic}
+                  onSubmitForTeacherReview={handleSubmitForTeacherReview}
+                  onWithdrawSubmission={handleWithdrawSubmission}
+                  onChangeStanceGroup={handleChangeStanceGroup}
+                  joinedClasses={studentEnrollments}
+                  onJoinClassGroup={handleJoinClassGroup}
+                  onLeaveClassGroup={handleLeaveClassGroup}
+                  dailyParagraphsUsedToday={getEffectiveDailyParagraphs(profile)}
+                  isDailyQuotaEnforced={!isAdmin}
+                  approvedKnowledgeCards={approvedKnowledgeCards}
+                  onRecommendKnowledgeCard={handleRecommendKnowledgeCard}
+                  idleSuggestionEnabled={idleSuggestionEnabled}
+                  onToggleIdleSuggestion={handleToggleIdleSuggestion}
+                />
+              )}
 
-            {activeTab === 'map' && activeProject && (
-              <ArgumentMapCanvas
-                project={activeProject}
-                initialSelectedNodeId={selectedMapNodeId}
-                isTrialMode={isPendingTrial}
-                trialAiCallsUsed={trialAiCallsUsed}
-                stepAnalysis={stepMentorByProject[activeProject.id] ?? null}
-                stepMentorLoading={Boolean(stepMentorLoadingByProject[activeProject.id])}
-                onRunStepMentor={(projectId, recentAction) =>
-                  runStepMentorAnalysis(projectId, recentAction)
-                }
-                onSaveMap={handleSaveMap}
-                onProbeNode={handleProbeNode}
-                onGenerateThesisQuestions={handleGenerateThesisQuestions}
-                onRateAssumption={handleRateAssumption}
-                onSuggestTopics={handleSuggestTopics}
-                onSaveGuidedMap={handleSaveGuidedMap}
-                onGenerateAiGuidedMap={handleGenerateAiGuidedMap}
-                onReturnToDraft={() => setActiveTab('studio')}
-              />
-            )}
+              {activeTab === 'practice' && activeProject && (
+                <div className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6">
+                  <IdeaFlowPractice
+                    project={activeProject}
+                    readOnly={activeProject.status === 'completed'}
+                    approvedKnowledgeCards={approvedKnowledgeCards}
+                    idleSuggestionEnabled={idleSuggestionEnabled}
+                    onToggleIdleSuggestion={handleToggleIdleSuggestion}
+                    onSavePracticeSession={handleSavePracticeSession}
+                    onRunStage1={handlePracticeStage1}
+                    onRunStage2={handlePracticeStage2}
+                    onRunStage3Question={handlePracticeStage3Question}
+                    onRunStage4Analyze={handlePracticeStage4Analyze}
+                    onRequestSupportStep={handlePracticeSupportStep}
+                    onSuggestIdeaPhrasing={handlePracticeSuggestPhrasing}
+                    onRecommendKnowledgeCard={handleRecommendKnowledgeCard}
+                    onExportIdeaToMap={handleAddNodeFromAssistant}
+                    onSwitchToStudio={() => setActiveTab('studio')}
+                    onSwitchToMap={() => setActiveTab('map')}
+                  />
+                </div>
+              )}
 
-            {activeTab === 'educator' && canAccessEducatorFeedback && (
-              <EducatorConsole
-                projects={submittedEssays}
-                classGroups={classGroups}
-                enrollments={teacherEnrollments}
-                currentUserUid={firebaseUser.uid}
-                isAdmin={adminHasTeacherPermission}
-                currentEducatorName={
-                  profile?.displayName || firebaseUser.displayName || 'Giáo viên IdeaFlow'
-                }
-                onCreateClassGroup={handleCreateClassGroup}
-                onDeleteClassGroup={handleDeleteClassGroup}
-                onRemoveClassMember={handleRemoveClassMember}
-                onAddComment={handleAddComment}
-                onResolveComment={handleResolveComment}
-                onSubmitRubric={handleSubmitRubric}
-              />
-            )}
+              {activeTab === 'map' && activeProject && (
+                <ArgumentMapCanvas
+                  project={activeProject}
+                  initialSelectedNodeId={selectedMapNodeId}
+                  isTrialMode={isPendingTrial}
+                  trialAiCallsUsed={trialAiCallsUsed}
+                  stepAnalysis={stepMentorByProject[activeProject.id] ?? null}
+                  stepMentorLoading={Boolean(stepMentorLoadingByProject[activeProject.id])}
+                  onRunStepMentor={(projectId, recentAction) =>
+                    runStepMentorAnalysis(projectId, recentAction)
+                  }
+                  onSaveMap={handleSaveMap}
+                  onProbeNode={handleProbeNode}
+                  onGenerateThesisQuestions={handleGenerateThesisQuestions}
+                  onRateAssumption={handleRateAssumption}
+                  onSuggestTopics={handleSuggestTopics}
+                  onSaveGuidedMap={handleSaveGuidedMap}
+                  onGenerateAiGuidedMap={handleGenerateAiGuidedMap}
+                  onSuggestTopicEvidence={handleSuggestTopicEvidence}
+                  onReviewGuidedAnswer={handleReviewGuidedAnswer}
+                  approvedKnowledgeCards={approvedKnowledgeCards}
+                  onRecommendKnowledgeCard={handleRecommendKnowledgeCard}
+                  idleSuggestionEnabled={idleSuggestionEnabled}
+                  onToggleIdleSuggestion={handleToggleIdleSuggestion}
+                  onRenewLuanDe={handleRenewLuanDeInMap}
+                  onReturnToDraft={() => setActiveTab('studio')}
+                />
+              )}
 
-            {activeTab === 'research' && isEducatorOrAdmin && (
-              <ResearchLab research={research} onLogTrial={handleLogTrial} />
-            )}
+              {activeTab === 'evidence' && (
+                <EvidenceExplorer
+                  userId={firebaseUser.uid}
+                  activeProject={!isTeacher ? activeProject : null}
+                  isTrialMode={isPendingTrial}
+                  trialAiExhausted={
+                    isPendingTrial && trialAiCallsUsed >= TRIAL_LIMITS.maxAiCalls
+                  }
+                  onExploreEvidence={handleExploreEvidence}
+                  onAddEvidenceToMap={
+                    !isTeacher && activeProject && activeProject.status !== 'completed'
+                      ? async (node) => {
+                          const mergedReasoning = node.warrantNote
+                            ? `${node.reasoning}\n\n[Ghi chú lập luận]: ${node.warrantNote}`
+                            : node.reasoning;
+                          await handleAddNodeFromAssistant(
+                            activeProject.id,
+                            node.type,
+                            node.title,
+                            mergedReasoning
+                          );
+                        }
+                      : undefined
+                  }
+                  onSwitchToMap={
+                    !isTeacher && activeProject ? () => setActiveTab('map') : undefined
+                  }
+                />
+              )}
 
-            {activeTab === 'admin' && isAdmin && isEmailVerified && (
-              <AdminApprovalConsole
-                currentAdminUid={firebaseUser.uid}
-                currentAdminName={profile?.displayName || firebaseUser.displayName || ''}
-                currentAdminEmail={firebaseUser.email || ''}
-                users={allUsers}
-                telemetryByUid={telemetryByUid}
-                blockedIps={blockedIps}
-                blockedDevices={blockedDevices}
-                onBlockTarget={handleBlockTarget}
-                onUnblockTarget={handleUnblockTarget}
-                onRefreshTelemetry={refreshAdminTelemetry}
-              />
-            )}
+              {activeTab === 'knowledge' && (
+                <KnowledgeMapHub
+                  cards={isEducatorOrAdmin ? effectiveKnowledgeCards : approvedKnowledgeCards}
+                  hasFirestoreCards={firestoreKnowledgeCards.length > 0}
+                  canManage={isEducatorOrAdmin}
+                  onSaveCard={handleSaveKnowledgeCard}
+                  onToggleApproval={handleToggleKnowledgeApproval}
+                  onDeleteCard={handleDeleteKnowledgeCard}
+                  onSeedStarterCards={handleSeedStarterKnowledgeCards}
+                  onGoToPractice={
+                    !isTeacher
+                      ? (target) => setActiveTab(target)
+                      : undefined
+                  }
+                />
+              )}
+
+              {activeTab === 'educator' && canAccessEducatorFeedback && (
+                <EducatorConsole
+                  projects={submittedEssays}
+                  classGroups={classGroups}
+                  enrollments={teacherEnrollments}
+                  currentUserUid={firebaseUser.uid}
+                  isAdmin={adminHasTeacherPermission}
+                  currentEducatorName={
+                    profile?.displayName || firebaseUser.displayName || 'Giáo viên IdeaFlow'
+                  }
+                  onCreateClassGroup={handleCreateClassGroup}
+                  onDeleteClassGroup={handleDeleteClassGroup}
+                  onRemoveClassMember={handleRemoveClassMember}
+                  onAddComment={handleAddComment}
+                  onResolveComment={handleResolveComment}
+                  onSubmitRubric={handleSubmitRubric}
+                />
+              )}
+
+              {activeTab === 'research' && isEducatorOrAdmin && (
+                <ResearchLab research={research} onLogTrial={handleLogTrial} />
+              )}
+
+              {activeTab === 'admin' && isAdmin && isEmailVerified && (
+                <AdminApprovalConsole
+                  currentAdminUid={firebaseUser.uid}
+                  currentAdminName={profile?.displayName || firebaseUser.displayName || ''}
+                  currentAdminEmail={firebaseUser.email || ''}
+                  users={allUsers}
+                  telemetryByUid={telemetryByUid}
+                  blockedIps={blockedIps}
+                  blockedDevices={blockedDevices}
+                  onBlockTarget={handleBlockTarget}
+                  onUnblockTarget={handleUnblockTarget}
+                  onRefreshTelemetry={refreshAdminTelemetry}
+                  onLoadSecurityDashboard={handleLoadSecurityDashboard}
+                  onUpdateSecurityThresholds={handleUpdateSecurityThresholds}
+                  onClearUserChallenge={handleClearUserChallenge}
+                  onLoadAiUsage={handleLoadAiUsage}
+                  onUpdateAiConfig={handleUpdateAiConfig}
+                  onResetAiCircuit={handleResetAiCircuit}
+                  onBeforeChangeSelfAdminPermission={async (permission) => {
+                    if (permission === 'student') {
+                      setProfile((prev) => (prev ? { ...prev, adminPermission: 'student' } : prev));
+                      await new Promise((resolve) => window.setTimeout(resolve, 60));
+                    }
+                  }}
+                />
+              )}
+            </Suspense>
           </>
         )}
       </main>
       </div>
 
-      <NewPromptModal
-        isOpen={newPromptOpen}
-        mode={promptModalMode}
-        defaultStudentName={profile?.displayName || firebaseUser?.displayName || ''}
-        initialTopic={
-          promptModalMode === 'edit' && activeProject
-            ? {
-                topicTitle: activeProject.topicTitle,
-                topicPrompt: activeProject.topicPrompt,
-                topicCategory: activeProject.topicCategory,
-                stanceGroup: activeProject.stanceGroup,
-              }
-            : null
-        }
-        isTrialMode={isPendingTrial}
-        trialAiCallsUsed={trialAiCallsUsed}
-        existingTopics={projects.map((p) => p.topicTitle)}
-        autoOpenSuggester={autoOpenTopicSuggester}
-        onSuggestTopics={handleSuggestTopics}
-        onClose={() => {
-          setNewPromptOpen(false);
-          setAutoOpenTopicSuggester(false);
-        }}
-        onCreate={promptModalMode === 'edit' ? handleUpdateProjectTopic : handleCreateProject}
-      />
+      {newPromptOpen && (
+        <Suspense fallback={null}>
+          <NewPromptModal
+            isOpen={newPromptOpen}
+            mode={promptModalMode}
+            defaultStudentName={profile?.displayName || firebaseUser?.displayName || ''}
+            initialTopic={
+              promptModalMode === 'edit' && activeProject
+                ? {
+                    topicTitle: activeProject.topicTitle,
+                    topicPrompt: activeProject.topicPrompt,
+                    topicCategory: activeProject.topicCategory,
+                    stanceGroup: activeProject.stanceGroup,
+                  }
+                : null
+            }
+            isTrialMode={isPendingTrial}
+            trialAiCallsUsed={trialAiCallsUsed}
+            existingTopics={projects.map((p) => p.topicTitle)}
+            autoOpenSuggester={autoOpenTopicSuggester}
+            onSuggestTopics={handleSuggestTopics}
+            onClose={() => {
+              setNewPromptOpen(false);
+              setAutoOpenTopicSuggester(false);
+            }}
+            onCreate={promptModalMode === 'edit' ? handleUpdateProjectTopic : handleCreateProject}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

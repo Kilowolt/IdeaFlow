@@ -1,0 +1,201 @@
+{
+  "version": 2,
+  "thresholds": {
+    "windowSeconds": 300,
+    "maxUniqueAccountsPerDeviceWindow": 3,
+    "maxUniqueAccountsPerIpWindow": 5,
+    "maxAuthAttemptsPerDeviceWindow": 12,
+    "maxAuthAttemptsPerAccountWindow": 8,
+    "maxFailedAttemptsPerActorWindow": 5,
+    "maxGlobalUniqueAccountsPerMinute": 15,
+    "rateLimitMaxRequestsPerMinute": 30,
+    "stepUpRiskThreshold": 60
+  },
+  "sessions": {
+    "IMXBmDonlXQgvajosrwci2NNSFj1": {
+      "uid": "IMXBmDonlXQgvajosrwci2NNSFj1",
+      "email": "tiktakgroup.168168@gmail.com",
+      "displayName": "Tuệ Minh Trần",
+      "lastIp": "113.22.50.198",
+      "ipsSeen": [
+        "113.22.50.198"
+      ],
+      "deviceId": "dev-294215fc5f6fb39f65e0b599",
+      "deviceIdsSeen": [
+        "dev-89d39133aaefb5abd57d4d01",
+        "dev-294215fc5f6fb39f65e0b599"
+      ],
+      "deviceLabel": "Chrome · Windows (Máy tính)",
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+      "aiCallsUsed": 0,
+      "riskScore": 0,
+      "riskLevel": "low",
+      "riskSignals": [],
+      "recentAuthCount": 0,
+      "failedAuthCount": 0,
+      "firstSeenAt": "2026-12-07T07:07:27.734Z",
+      "lastSeenAt": "2026-12-07T08:26:02.316Z"
+    }
+  },
+  "blockedIps": {},
+  "blockedDevices": {},
+  "challenges": {},
+  "windowEntries": [
+    {
+      "ts": 1796633626925,
+      "accountHash": "01daf2b30b24130a019a",
+      "ip": "127.0.0.1",
+      "deviceId": "dev-health-probe",
+      "success": false
+    }
+  ],
+  "rateLimits": {
+    "fail:dev:dev-health-probe": {
+      "timestamps": [
+        1796633626925
+      ]
+    },
+    "fail:acct:01daf2b30b24130a019a": {
+      "timestamps": [
+        1796633626925
+      ]
+    }
+  },
+  "events": [
+    {
+      "id": "sec-523475e1-d7a",
+      "timestamp": "2026-12-07T08:53:46.712Z",
+      "eventType": "unauthorized_admin:GET /api/admin/security-dashboard",
+      "category": "unauthorized_access",
+      "riskScore": 78,
+      "riskLevel": "high",
+      "accountHint": "unknown",
+      "ip": "127.0.0.1",
+      "deviceId": "srv-1b772fbf76710506",
+      "deviceLabel": "Trình duyệt khác · Thiết bị không rõ (Máy tính)",
+      "signals": [
+        {
+          "code": "UNAUTHORIZED_ADMIN_ACCESS",
+          "label": "Truy cập trái phép vào API Quản trị",
+          "weight": 78,
+          "detail": "GET /api/admin/security-dashboard: Vui lòng đăng nhập để sử dụng hệ thống IdeaFlow."
+        }
+      ],
+      "outcome": "denied",
+      "actionTaken": "Chặn yêu cầu ở máy chủ (HTTP 401/403) và ghi nhật ký bảo mật."
+    },
+    {
+      "id": "sec-6179aaa1-80c",
+      "timestamp": "2026-12-07T08:53:46.761Z",
+      "eventType": "unauthorized_admin:PATCH /api/admin/security-config",
+      "category": "unauthorized_access",
+      "riskScore": 78,
+      "riskLevel": "high",
+      "accountHint": "unknown",
+      "ip": "127.0.0.1",
+      "deviceId": "srv-1b772fbf76710506",
+      "deviceLabel": "Trình duyệt khác · Thiết bị không rõ (Máy tính)",
+      "signals": [
+        {
+          "code": "UNAUTHORIZED_ADMIN_ACCESS",
+          "label": "Truy cập trái phép vào API Quản trị",
+          "weight": 78,
+          "detail": "PATCH /api/admin/security-config: Vui lòng đăng nhập để sử dụng hệ thống IdeaFlow."
+        }
+      ],
+      "outcome": "denied",
+      "actionTaken": "Chặn yêu cầu ở máy chủ (HTTP 401/403) và ghi nhật ký bảo mật."
+    },
+    {
+      "id": "sec-ef59b167-0a9",
+      "timestamp": "2026-12-07T08:53:46.890Z",
+      "eventType": "unauthorized_admin:GET /api/admin/security-telemetry",
+      "category": "unauthorized_access",
+      "riskScore": 78,
+      "riskLevel": "high",
+      "accountHint": "unknown",
+      "ip": "127.0.0.1",
+      "deviceId": "srv-1b772fbf76710506",
+      "deviceLabel": "Trình duyệt khác · Thiết bị không rõ (Máy tính)",
+      "signals": [
+        {
+          "code": "UNAUTHORIZED_ADMIN_ACCESS",
+          "label": "Truy cập trái phép vào API Quản trị",
+          "weight": 78,
+          "detail": "GET /api/admin/security-telemetry: Vui lòng đăng nhập để sử dụng hệ thống IdeaFlow."
+        }
+      ],
+      "outcome": "denied",
+      "actionTaken": "Chặn yêu cầu ở máy chủ (HTTP 401/403) và ghi nhật ký bảo mật."
+    },
+    {
+      "id": "sec-daeaa038-cc4",
+      "timestamp": "2026-12-07T08:53:46.925Z",
+      "eventType": "auth_failed:auth/invalid-credential",
+      "category": "auth_failure",
+      "riskScore": 20,
+      "riskLevel": "low",
+      "accountHint": "pr***@example.com",
+      "ip": "127.0.0.1",
+      "deviceId": "dev-health-probe",
+      "deviceLabel": "Trình duyệt khác · Thiết bị không rõ (Máy tính)",
+      "signals": [],
+      "outcome": "denied",
+      "actionTaken": "Ghi nhận đăng nhập thất bại và cập nhật bộ đếm rủi ro.",
+      "uniqueAccountsInWindow": 1,
+      "attemptsInWindow": 1,
+      "failureRatio": 1
+    },
+    {
+      "id": "sec-e83c6e14-f62",
+      "timestamp": "2026-12-07T08:57:18.960Z",
+      "eventType": "unauthorized_admin:GET /api/admin/security-dashboard",
+      "category": "unauthorized_access",
+      "riskScore": 78,
+      "riskLevel": "high",
+      "accountHint": "unknown",
+      "ip": "127.0.0.1",
+      "deviceId": "srv-1b772fbf76710506",
+      "deviceLabel": "Trình duyệt khác · Thiết bị không rõ (Máy tính)",
+      "signals": [
+        {
+          "code": "UNAUTHORIZED_ADMIN_ACCESS",
+          "label": "Truy cập trái phép vào API Quản trị",
+          "weight": 78,
+          "detail": "GET /api/admin/security-dashboard: Vui lòng đăng nhập để sử dụng hệ thống IdeaFlow."
+        }
+      ],
+      "outcome": "denied",
+      "actionTaken": "Chặn yêu cầu ở máy chủ (HTTP 401/403) và ghi nhật ký bảo mật."
+    },
+    {
+      "id": "sec-f2d41f42-911",
+      "timestamp": "2026-12-07T09:03:21.095Z",
+      "eventType": "unauthorized_admin:GET /api/admin/security-dashboard",
+      "category": "unauthorized_access",
+      "riskScore": 78,
+      "riskLevel": "high",
+      "accountHint": "unknown",
+      "ip": "127.0.0.1",
+      "deviceId": "srv-1b772fbf76710506",
+      "deviceLabel": "Trình duyệt khác · Thiết bị không rõ (Máy tính)",
+      "signals": [
+        {
+          "code": "UNAUTHORIZED_ADMIN_ACCESS",
+          "label": "Truy cập trái phép vào API Quản trị",
+          "weight": 78,
+          "detail": "GET /api/admin/security-dashboard: Vui lòng đăng nhập để sử dụng hệ thống IdeaFlow."
+        }
+      ],
+      "outcome": "denied",
+      "actionTaken": "Chặn yêu cầu ở máy chủ (HTTP 401/403) và ghi nhật ký bảo mật."
+    }
+  ],
+  "atomicCounters": {
+    "totalAuthSuccess": 0,
+    "totalAuthFailure": 1,
+    "totalRateLimitHits": 0,
+    "totalChallengesIssued": 0,
+    "totalUnauthorizedAdminAttempts": 5
+  }
+}

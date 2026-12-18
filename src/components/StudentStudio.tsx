@@ -1,9 +1,10 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
   Award,
   BookOpen,
+  BookOpenCheck,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -36,6 +37,9 @@ import {
   type DraftRevision,
   type EducatorComment,
   type EssayProject,
+  type KnowledgeCard,
+  type KnowledgeRecommendContext,
+  type KnowledgeRecommendation,
   type NodeType,
   type SocraticQuestionItem,
   type StanceCheckResult,
@@ -47,12 +51,15 @@ import {
 } from '../types.ts';
 import { auth } from '../firebase.ts';
 import { countParagraphs } from '../services/firestoreService.ts';
-import { getOrCreateClientDeviceId } from '../services/securityService.ts';
+import { postAiJson } from '../services/aiClient.ts';
+import { KnowledgeCardModal } from './KnowledgeCardModal.tsx';
 import { StepMentorPanel } from './StepMentorPanel.tsx';
 import { StudentClassGroupBar } from './StudentClassGroupBar.tsx';
 import { RoleTitleBadge } from './RoleTitleBadge.tsx';
 import { ZoomedBoxModal } from './ZoomedBoxModal.tsx';
 import { BUILTIN_LUAN_DE_SUGGESTIONS } from '../data/suggestedPropositions.ts';
+
+const IDLE_WRITING_DIFFICULTY_MS = 30_000;
 
 interface DraftEvaluation {
   suggestedRubric: {
@@ -73,7 +80,11 @@ interface StudentStudioProps {
   trialAiCallsUsed?: number;
   onAiCallsUpdated?: (used: number) => void;
   onSelectProject: (projectId: string) => void;
-  onUpdateDraft: (projectId: string, draftText: string) => Promise<void>;
+  onUpdateDraft: (
+    projectId: string,
+    draftText: string,
+    options?: { skipAutoMentor?: boolean }
+  ) => Promise<void>;
   onSaveCheckpoint: (projectId: string, draftText: string, note: string) => Promise<void>;
   onAskSocratic: (projectId: string, studentQuestionOrGoal: string) => Promise<void>;
   onRespondSocratic: (
@@ -127,6 +138,12 @@ interface StudentStudioProps {
   onLeaveClassGroup?: (enrollmentId: string) => Promise<void>;
   dailyParagraphsUsedToday?: number;
   isDailyQuotaEnforced?: boolean;
+  approvedKnowledgeCards?: KnowledgeCard[];
+  onRecommendKnowledgeCard?: (
+    context: KnowledgeRecommendContext
+  ) => Promise<KnowledgeRecommendation | null>;
+  idleSuggestionEnabled?: boolean;
+  onToggleIdleSuggestion?: (enabled: boolean) => void;
 }
 
 const NODE_TYPE_LABELS: Record<NodeType, string> = {
@@ -192,6 +209,10 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
   onLeaveClassGroup,
   dailyParagraphsUsedToday = 0,
   isDailyQuotaEnforced = true,
+  approvedKnowledgeCards = [],
+  onRecommendKnowledgeCard,
+  idleSuggestionEnabled = true,
+  onToggleIdleSuggestion,
 }) => {
   const [draftText, setDraftText] = useState(activeProject.draftText);
   const [editorTab, setEditorTab] = useState<'draft' | 'outline' | 'revisions'>('draft');
@@ -246,9 +267,123 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
   );
   const [changingStance, setChangingStance] = useState(false);
 
+  // Phát hiện dừng viết 30 giây -> AI đề xuất thẻ kiến thức đã phê duyệt, đóng thẻ quay lại đúng vị trí con trỏ
+  const [knowledgeRec, setKnowledgeRec] = useState<KnowledgeRecommendation | null>(null);
+  const [knowledgeRecLoading, setKnowledgeRecLoading] = useState(false);
+  const [openedKnowledgeCard, setOpenedKnowledgeCard] = useState<KnowledgeCard | null>(null);
+  const [draftActivityTick, setDraftActivityTick] = useState(0);
+  const draftTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const savedDraftCursorRef = useRef<{ start: number; end: number } | null>(null);
+  const latestDraftRef = useRef(draftText);
+  latestDraftRef.current = draftText;
+  const idleDraftTriggeredRef = useRef(false);
+
   const isCompleted = activeProject.status === 'completed';
   const isSubmittedForTeacher = activeProject.status === 'ready_for_review';
   const isStanceLocked = isCompleted || isSubmittedForTeacher;
+
+  const approvedCardsOnly = useMemo(
+    () => approvedKnowledgeCards.filter((c) => c.status === 'approved'),
+    [approvedKnowledgeCards]
+  );
+
+  const recommendedKnowledgeCard = useMemo(() => {
+    if (!knowledgeRec) return null;
+    return approvedCardsOnly.find((c) => c.id === knowledgeRec.cardId) || null;
+  }, [knowledgeRec, approvedCardsOnly]);
+
+  const requestDraftKnowledgeCard = useCallback(
+    async (triggerType: 'idle_30s' | 'manual') => {
+      if (!onRecommendKnowledgeCard || approvedCardsOnly.length === 0) return;
+      setKnowledgeRecLoading(true);
+      try {
+        const rec = await onRecommendKnowledgeCard({
+          topicTitle: activeProject.topicTitle,
+          topicPrompt: activeProject.topicPrompt,
+          workspaceContext: 'draft_editor',
+          stageLabel: stepAnalysis?.currentStep.stepLabel || 'Soạn thảo bài nghị luận',
+          currentQuestion: activeProject.topicPrompt,
+          currentText: latestDraftRef.current,
+          triggerType,
+        });
+        if (rec) {
+          setKnowledgeRec(rec);
+        }
+      } catch {
+        // Non-blocking: never interrupt drafting
+      } finally {
+        setKnowledgeRecLoading(false);
+      }
+    },
+    [
+      onRecommendKnowledgeCard,
+      approvedCardsOnly.length,
+      activeProject.topicTitle,
+      activeProject.topicPrompt,
+      stepAnalysis?.currentStep.stepLabel,
+    ]
+  );
+
+  useEffect(() => {
+    if (!idleSuggestionEnabled) {
+      setKnowledgeRec((prev) => (prev?.triggerType === 'idle_30s' ? null : prev));
+      return;
+    }
+    if (
+      isCompleted ||
+      editorTab !== 'draft' ||
+      openedKnowledgeCard !== null ||
+      !onRecommendKnowledgeCard ||
+      approvedCardsOnly.length === 0
+    ) {
+      return;
+    }
+    idleDraftTriggeredRef.current = false;
+    const timer = window.setTimeout(() => {
+      if (idleDraftTriggeredRef.current) return;
+      idleDraftTriggeredRef.current = true;
+      void requestDraftKnowledgeCard('idle_30s');
+    }, IDLE_WRITING_DIFFICULTY_MS);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    idleSuggestionEnabled,
+    isCompleted,
+    editorTab,
+    openedKnowledgeCard,
+    onRecommendKnowledgeCard,
+    approvedCardsOnly.length,
+    activeProject.id,
+    draftActivityTick,
+    requestDraftKnowledgeCard,
+  ]);
+
+  const handleOpenDraftKnowledgeCard = (card: KnowledgeCard) => {
+    const el = draftTextareaRef.current;
+    if (el) {
+      savedDraftCursorRef.current = {
+        start: el.selectionStart ?? el.value.length,
+        end: el.selectionEnd ?? el.value.length,
+      };
+    }
+    setOpenedKnowledgeCard(card);
+  };
+
+  const handleCloseDraftKnowledgeCard = () => {
+    setOpenedKnowledgeCard(null);
+    window.requestAnimationFrame(() => {
+      const el = draftTextareaRef.current;
+      if (el) {
+        el.focus();
+        if (savedDraftCursorRef.current) {
+          el.setSelectionRange(
+            savedDraftCursorRef.current.start,
+            savedDraftCursorRef.current.end
+          );
+        }
+      }
+    });
+  };
 
   const activeStanceWarning = useMemo<StanceCheckResult | null>(() => {
     const candidates = [selfCheckResult?.stanceCheck, stepAnalysis?.stanceCheck];
@@ -352,6 +487,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
     isDailyQuotaEnforced && liveDailyParagraphs >= DAILY_WRITING_LIMITS.hardParagraphLimit;
 
   const handleDraftTextChange = (rawVal: string) => {
+    setDraftActivityTick((t) => t + 1);
     const clampedVal = isTrialMode ? rawVal.slice(0, TRIAL_LIMITS.maxDraftChars) : rawVal;
     if (isDailyQuotaEnforced && countParagraphs(clampedVal) > maxParagraphsAllowedInDraft) {
       setDailyLimitNotice(
@@ -415,6 +551,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
 
   const handleRequestSocratic = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loadingSocratic) return;
     if (trialSocraticExhausted) {
       setSocraticError(
         `Chế độ dùng thử chỉ hỗ trợ tối đa ${TRIAL_LIMITS.maxSocraticSessions} phiên Socrates và ${TRIAL_LIMITS.maxAiCalls} lượt AI.`
@@ -425,7 +562,8 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
     setSocraticError(null);
     try {
       if (hasUnsavedChanges) {
-        await onUpdateDraft(activeProject.id, draftText);
+        // Lưu bản nháp trước mà không kích hoạt thêm lượt gọi AI ngầm của step-mentor
+        await onUpdateDraft(activeProject.id, draftText, { skipAutoMentor: true });
       }
       await onAskSocratic(activeProject.id, socraticInput.trim());
       setSocraticInput('');
@@ -439,6 +577,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
   };
 
   const handleRunSelfCheck = async () => {
+    if (selfCheckLoading) return;
     if (trialAiExhausted) {
       setSelfCheckError(
         `Đã hết ${TRIAL_LIMITS.maxAiCalls}/${TRIAL_LIMITS.maxAiCalls} lượt trợ lý AI dùng thử. Vui lòng chờ Admin xác nhận tài khoản học sinh để tiếp tục.`
@@ -449,36 +588,33 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
     setSelfCheckError(null);
     try {
       if (hasUnsavedChanges && activeProject.status !== 'completed') {
-        await onUpdateDraft(activeProject.id, draftText);
+        await onUpdateDraft(activeProject.id, draftText, { skipAutoMentor: true });
       }
-      const token = await auth.currentUser?.getIdToken();
-      const deviceId = await getOrCreateClientDeviceId();
-      const res = await fetch('/api/ai/evaluate-draft', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-device-id': deviceId,
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
+      const data = await postAiJson<{
+        evaluation?: DraftEvaluation;
+        aiCallsUsed?: number;
+      }>(
+        '/api/ai/evaluate-draft',
+        {
           topicPrompt: activeProject.topicPrompt,
           nodes: activeProject.nodes,
           draftText,
           revisionCount: activeProject.independentRevisionCount,
           socraticCount: activeProject.socraticHistory.length,
           stanceGroup: activeProject.stanceGroup,
-        }),
-      });
-      const data = (await res.json()) as {
-        evaluation?: DraftEvaluation;
-        aiCallsUsed?: number;
-        error?: string;
-      };
-      if (!res.ok || !data.evaluation) {
-        throw new Error(data.error || 'Tự kiểm tra bản nháp thất bại.');
-      }
-      if (typeof data.aiCallsUsed === 'number' && onAiCallsUpdated) {
-        onAiCallsUpdated(data.aiCallsUsed);
+        },
+        {
+          getAuthToken: async () => (await auth.currentUser?.getIdToken()) ?? null,
+          fallbackErrorMessage: 'Tự kiểm tra bản nháp thất bại.',
+          onQuotaUpdate: ({ aiCallsUsed }) => {
+            if (typeof aiCallsUsed === 'number' && onAiCallsUpdated) {
+              onAiCallsUpdated(aiCallsUsed);
+            }
+          },
+        }
+      );
+      if (!data.evaluation) {
+        throw new Error('Tự kiểm tra bản nháp thất bại.');
       }
       setSelfCheckResult(data.evaluation);
     } catch (err) {
@@ -490,7 +626,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
 
   const handleSuggestWritingIdeas = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!onSuggestWritingIdeas) return;
+    if (!onSuggestWritingIdeas || ideaLoading) return;
     if (trialAiExhausted) {
       setIdeaError(
         `Đã hết ${TRIAL_LIMITS.maxAiCalls}/${TRIAL_LIMITS.maxAiCalls} lượt trợ lý AI dùng thử. Vui lòng chờ Admin xác nhận tài khoản học sinh để tiếp tục.`
@@ -771,7 +907,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
       <div className="mb-5 overflow-hidden rounded-xl border border-[#B7D4DB] bg-white shadow-xs">
         <div className="flex flex-col gap-2.5 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-            <span className="font-bold text-[#12262B]">Quan điểm bài viết:</span>
+            <span className="font-bold text-[#12262B]">Quan điểm:</span>
             {activeProject.stanceGroup ? (
               <span
                 className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ${
@@ -796,7 +932,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                   {isCompleted ? 'Đã chốt khi chấm' : 'Đang khóa khi nộp'}
                 </span>
               ) : (
-                'Giữ 1 quan điểm thống nhất khi viết & nộp bài'
+                'Thống nhất khi nộp bài'
               )}
             </span>
           </div>
@@ -881,8 +1017,8 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
       </div>
 
       {activeProject.status === 'completed' && (
-        <div className="mb-5 rounded-xl border border-[#8FC4A3] bg-[#EFF8F2] px-4 py-3 text-xs leading-relaxed text-[#2E6B4B]">
-          Bài viết này đã được giáo viên hoàn tất đánh giá và chốt điểm Rubric. Em có thể xem lại nội dung, phóng to từng phần hoặc nhấn &ldquo;Chủ Đề Mới&rdquo; để bắt đầu đề tài mới.
+        <div className="mb-5 rounded-xl border border-[#8FC4A3] bg-[#EFF8F2] px-4 py-2.5 text-xs text-[#2E6B4B]">
+          Bài đã được giáo viên chấm điểm. Em có thể xem lại hoặc tạo chủ đề mới.
         </div>
       )}
 
@@ -901,7 +1037,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                     : 'text-[#3C5860] hover:text-[#172B30]'
                 }`}
               >
-                Bài Viết Nháp
+                Bài viết
               </button>
               <button
                 type="button"
@@ -912,7 +1048,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                     : 'text-[#3C5860] hover:text-[#172B30]'
                 }`}
               >
-                Cấu Trúc Bản Đồ ({activeProject.nodes.length})
+                Sơ đồ ({activeProject.nodes.length})
               </button>
               <button
                 type="button"
@@ -923,7 +1059,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                     : 'text-[#3C5860] hover:text-[#172B30]'
                 }`}
               >
-                Lịch Sử Sửa Bài ({activeProject.revisions.length})
+                Lịch sử ({activeProject.revisions.length})
               </button>
             </div>
 
@@ -984,7 +1120,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
           {editorTab === 'draft' && (
             <div className="flex flex-col overflow-hidden rounded-xl border border-[#A5CBD6] bg-white shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCEBED] bg-[#F7FBFA] px-4 py-2.5 text-xs text-[#4B646B]">
-                <span>Tự viết (AI không viết hộ)</span>
+                <span>Tự viết</span>
                 <div className="flex flex-wrap items-center gap-3">
                   {isDailyQuotaEnforced && (
                     <span
@@ -1008,6 +1144,51 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                   <span className="font-mono font-semibold text-[#357350] tabular-nums">
                     {wordCount} từ
                   </span>
+                  {!isCompleted && onRecommendKnowledgeCard && approvedCardsOnly.length > 0 && (
+                    <>
+                      {onToggleIdleSuggestion && (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={idleSuggestionEnabled}
+                          onClick={() => onToggleIdleSuggestion(!idleSuggestionEnabled)}
+                          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-semibold transition-colors whitespace-nowrap ${
+                            idleSuggestionEnabled
+                              ? 'border-[#8FC4A3] bg-[#EFF8F2] text-[#1F5E3B] hover:bg-[#DFEFE4]'
+                              : 'border-[#CBD9DD] bg-[#F7FAFA] text-[#59747B] hover:bg-[#EDF3F5]'
+                          }`}
+                          title={
+                            idleSuggestionEnabled
+                              ? 'Đang bật tự động gợi ý thẻ kiến thức sau 30 giây dừng viết (nhấn để tắt)'
+                              : 'Đang tắt tự động gợi ý sau 30 giây dừng viết (nhấn để bật)'
+                          }
+                        >
+                          <span
+                            className={`relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full transition-colors ${
+                              idleSuggestionEnabled ? 'bg-[#2E7D52]' : 'bg-[#B4C6CB]'
+                            }`}
+                          >
+                            <span
+                              className={`inline-block h-2.5 w-2.5 transform rounded-full bg-white shadow-xs transition-transform ${
+                                idleSuggestionEnabled ? 'translate-x-3' : 'translate-x-0.5'
+                              }`}
+                            />
+                          </span>
+                          <span>Gợi ý 30s: {idleSuggestionEnabled ? 'Bật' : 'Tắt'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={knowledgeRecLoading}
+                        onClick={() => void requestDraftKnowledgeCard('manual')}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#8FC4A3] bg-[#EFF8F2] px-2 py-1 text-[11px] font-semibold text-[#1F5E3B] hover:bg-[#DFEFE4] disabled:opacity-50 whitespace-nowrap"
+                        title="Gợi ý thẻ kiến thức chuẩn đã phê duyệt ngay lúc này"
+                      >
+                        <BookOpenCheck className="h-3 w-3" />
+                        {knowledgeRecLoading ? 'Đang tìm thẻ...' : 'Thẻ kiến thức'}
+                      </button>
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => setZoomTarget({ kind: 'draft' })}
@@ -1036,11 +1217,52 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                 </div>
               )}
 
+              {/* Banner gợi ý thẻ kiến thức chuẩn ngay khi dừng viết 30 giây */}
+              {recommendedKnowledgeCard && knowledgeRec && (
+                <div className="flex flex-col gap-2.5 border-b border-[#CFE5D7] bg-[#F2FAF5] px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#1F5E3B]">
+                      <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                      <span className="rounded bg-[#144B5E] px-1.5 py-0.5 font-mono text-[10px] font-bold text-white tabular-nums">
+                        {recommendedKnowledgeCard.skillCode}
+                      </span>
+                      <span>
+                        {knowledgeRec.triggerType === 'idle_30s'
+                          ? 'Gợi ý ngay sau 30 giây dừng viết:'
+                          : 'Thẻ kiến thức chuẩn phù hợp:'}
+                      </span>
+                      <span className="text-[#12262B]">{recommendedKnowledgeCard.title}</span>
+                    </div>
+                    <p className="mt-0.5 text-[#335443]">{knowledgeRec.reason}</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenDraftKnowledgeCard(recommendedKnowledgeCard)}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#1F5E3B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#174B2F] whitespace-nowrap"
+                    >
+                      <BookOpenCheck className="h-3.5 w-3.5 shrink-0" />
+                      Mở thẻ kiến thức
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setKnowledgeRec(null)}
+                      aria-label="Đóng gợi ý thẻ kiến thức"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#59747B] hover:bg-[#DFEFE4]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <textarea
+                ref={draftTextareaRef}
                 aria-label="Trình soạn thảo bài nghị luận xã hội"
                 value={draftText}
                 readOnly={isCompleted}
                 maxLength={isTrialMode ? TRIAL_LIMITS.maxDraftChars : undefined}
+                onFocus={() => setDraftActivityTick((t) => t + 1)}
                 onChange={(e) => handleDraftTextChange(e.target.value)}
                 rows={13}
                 placeholder="Viết bài nghị luận của em tại đây. Dùng Bản đồ lập luận và Trợ lý bên phải khi cần kiểm chứng ý..."
@@ -1297,15 +1519,15 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
           {editorTab === 'revisions' && (
             <div className="rounded-xl border border-[#A5CBD6] bg-white p-5 shadow-[0_8px_24px_rgba(46,125,150,0.08)]">
               <h2 className="font-display text-lg font-semibold text-[#1C5D73]">
-                Nhật ký Tự Sửa Bài Độc Lập
+                Lịch sử sửa bài
               </h2>
               <p className="mt-0.5 text-xs text-[#4B646B]">
-                Nhấn vào từng cột mốc để phóng to toàn bộ nội dung bản nháp đã lưu.
+                Nhấn vào 1 mốc để xem lại bản nháp.
               </p>
 
               {activeProject.revisions.length === 0 ? (
                 <div className="py-10 text-center text-sm text-[#4B646B]">
-                  Chưa có cột mốc nào được ghi nhận. Hãy nhấn &ldquo;Lưu cột mốc sửa bài&rdquo; bên dưới khung soạn thảo.
+                  Chưa có mốc nào. Nhấn &ldquo;Lưu mốc&rdquo; bên dưới khung viết.
                 </div>
               ) : (
                 <div className="mt-4 divide-y divide-[#E4F0F0]">
@@ -1413,9 +1635,9 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-center gap-2 text-xs">
                       <Lock className="h-3.5 w-3.5 shrink-0 text-[#2E7D96]" />
-                      <span className="font-semibold text-[#12262B]">Hoàn thành bài?</span>
+                      <span className="font-semibold text-[#12262B]">Nộp bài?</span>
                       <span className="text-[#4B646B]">
-                        Bài nháp luôn riêng tư cho tới khi em nộp.
+                        Bài nháp luôn riêng tư cho tới khi nộp.
                       </span>
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -1426,7 +1648,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                         className="inline-flex items-center gap-1.5 rounded-lg border border-[#9CC7D4] bg-[#F5FAFA] px-3 py-1.5 text-xs font-semibold text-[#1C5D73] transition-colors hover:bg-[#EAF4F6] disabled:opacity-50 whitespace-nowrap"
                       >
                         <Sparkles className="h-3.5 w-3.5" />
-                        {selfCheckLoading ? 'Đang chấm AI...' : 'Chấm bởi AI'}
+                        {selfCheckLoading ? 'Đang chấm...' : 'Chấm AI'}
                       </button>
                       {onSubmitForTeacherReview && (
                         <button
@@ -1443,7 +1665,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                           }`}
                         >
                           <GraduationCap className="h-3.5 w-3.5" />
-                          Nộp cho Giáo viên
+                          Nộp bài
                         </button>
                       )}
                     </div>
@@ -1453,17 +1675,17 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                       <div className="rounded-xl border border-[#8FC4A3] bg-[#F4FAF6] p-4 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="font-semibold text-[#12262B]">
-                            Xác nhận Nhóm Quan Điểm, Nhóm Lớp &amp; nội dung nộp bài
+                            Xác nhận nộp bài
                           </span>
                           <span className="font-mono text-[11px] text-[#2E6B4B] tabular-nums">
-                            Bài viết: {wordCount} từ · Bản đồ: {activeProject.nodes.length} nút, {activeProject.edges.length} liên kết
+                            {wordCount} từ · {activeProject.nodes.length} nút · {activeProject.edges.length} liên kết
                           </span>
                         </div>
 
                         {activeProject.stanceGroup ? (
                           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#B7D4DB] bg-white px-3.5 py-2 text-xs">
                             <span className="text-[#435D64]">
-                              Nhóm Quan Điểm chốt nộp kèm cho Luận đề này:
+                              Quan điểm nộp bài:
                             </span>
                             <span
                               className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold ${
@@ -1478,8 +1700,8 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                             </span>
                           </div>
                         ) : (
-                          <div className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs leading-relaxed text-amber-900">
-                            Em chưa chọn <strong>Nhóm Quan Điểm</strong> cho Luận đề này. Hãy chọn 1 trong 3 nhóm (<strong>Đồng tình</strong>, <strong>Phản đối</strong> hoặc <strong>Trung lập</strong>) ở thanh phía trên trước khi nộp bài.
+                          <div className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900">
+                            Chọn 1 <strong>Quan điểm</strong> ở thanh phía trên trước khi nộp.
                           </div>
                         )}
 
@@ -1487,15 +1709,15 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                           <div className="rounded-lg border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs leading-relaxed text-rose-900">
                             <div className="flex items-center gap-1.5 font-bold">
                               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                              <span>Lưu ý trước khi nộp: AI phát hiện bài viết có thể đang lệch Nhóm Quan Điểm</span>
+                              <span>AI cảnh báo bài có thể lệch quan điểm</span>
                             </div>
                             <p className="mt-1">{activeStanceWarning.warningMessage}</p>
                           </div>
                         )}
 
                         {joinedClasses.length === 0 ? (
-                          <div className="rounded-lg border border-[#E5CFA6] bg-[#FCF9F2] px-3.5 py-2.5 text-xs leading-relaxed text-[#8B581E]">
-                            Em chưa tham gia Nhóm Lớp nào. Hãy nhập <strong>Mã Nhóm Lớp</strong> do thầy/cô cung cấp vào thanh <strong>&ldquo;Nhóm Lớp của Em&rdquo;</strong> ở đầu trang Góc Học Sinh để bài viết chỉ gửi đúng tới giáo viên của em.
+                          <div className="rounded-lg border border-[#E5CFA6] bg-[#FCF9F2] px-3.5 py-2.5 text-xs text-[#8B581E]">
+                            Nhập <strong>Mã lớp</strong> của thầy/cô ở thanh <strong>Nhóm Lớp</strong> phía trên để nộp bài.
                           </div>
                         ) : (
                           <>
@@ -1504,7 +1726,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                                 htmlFor="student-target-class"
                                 className="block text-xs font-medium text-[#243B41]"
                               >
-                                Chọn Nhóm Lớp nhận bài (Bắt buộc)
+                                Chọn lớp nhận bài
                               </label>
                               <select
                                 id="student-target-class"
@@ -1519,15 +1741,13 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                                 ))}
                               </select>
                               {selectedClassEnrollment && (
-                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] leading-relaxed text-[#2E6B4B]">
-                                  <span>Bài viết và Bản đồ Lập luận sẽ chỉ gửi riêng tới</span>
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#2E6B4B]">
+                                  <span>Chỉ gửi tới</span>
                                   <strong className="text-[#12262B]">
                                     {selectedClassEnrollment.teacherName}
                                   </strong>
                                   <RoleTitleBadge role="teacher" />
-                                  <span>
-                                    ({selectedClassEnrollment.className}). Các giáo viên ở lớp khác không thể xem bài này.
-                                  </span>
+                                  <span>({selectedClassEnrollment.className}).</span>
                                 </div>
                               )}
                             </div>
@@ -1537,7 +1757,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                                 htmlFor="student-submission-note"
                                 className="block text-xs font-medium text-[#243B41]"
                               >
-                                Lời nhắn gửi Giáo viên (tuỳ chọn)
+                                Lời nhắn (tùy chọn)
                               </label>
                               <textarea
                                 id="student-submission-note"
@@ -1545,7 +1765,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                                 maxLength={500}
                                 value={submissionNote}
                                 onChange={(e) => setSubmissionNote(e.target.value)}
-                                placeholder="Ví dụ: Em đã hoàn thiện phần phản biện ở đoạn 3, mong thầy/cô góp ý thêm về tính thuyết phục của dẫn chứng..."
+                                placeholder="VD: Em cần góp ý thêm ở đoạn 3..."
                                 className="mt-1.5 w-full rounded-lg border border-[#A3CEB2] bg-white px-3 py-2 text-xs text-[#172B30] placeholder:text-[#7D989F] focus:border-[#2E7D96] focus:outline-none"
                               />
                             </div>
@@ -1554,7 +1774,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
 
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] text-[#435D64]">
-                            Sau khi nộp, em vẫn có thể thu hồi về riêng tư trước khi Giáo viên chốt điểm.
+                            Có thể thu hồi trước khi giáo viên chấm.
                           </span>
                           <div className="flex items-center gap-2">
                             <button
@@ -1575,9 +1795,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                               className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#2E7D96] to-[#4A9369] px-4 py-1.5 text-xs font-semibold text-white shadow-xs hover:brightness-105 disabled:opacity-50"
                             >
                               <Send className="h-3.5 w-3.5" />
-                              {submittingToTeacher
-                                ? 'Đang nộp bài...'
-                                : 'Xác nhận Nộp vào Nhóm Lớp'}
+                              {submittingToTeacher ? 'Đang nộp...' : 'Xác nhận nộp'}
                             </button>
                           </div>
                         </div>
@@ -1610,7 +1828,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
             >
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#CFE5D7] pb-3">
                 <h3 className="text-sm font-semibold text-[#2E6B4B]">
-                  Kết quả Chấm điểm & Phân tích bởi AI (Riêng tư · Không viết hộ văn bản)
+                  Chấm điểm AI (Riêng tư)
                 </h3>
                 <div className="flex items-center gap-3">
                   <span className="font-mono text-xs font-medium text-[#1C5D73] tabular-nums">
@@ -1693,10 +1911,9 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                     <Award className="h-5 w-5 text-[#2E6B4B]" />
                     <div>
                       <h3 className="text-sm font-semibold text-[#12262B]">
-                        Kết quả Đánh giá Chính thức từ Giáo viên
+                        Điểm giáo viên chấm
                       </h3>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#59747B]">
-                        <span>Người chấm:</span>
                         <span className="font-semibold text-[#172B30]">
                           {activeProject.rubric.evaluatorName}
                         </span>
@@ -1855,7 +2072,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                   </div>
                   <div className="min-w-0">
                     <h2 className="truncate font-display text-sm font-semibold text-[#12262B]">
-                      Bí đề tài? Xem Luận đề gợi ý
+                      Luận đề gợi ý
                     </h2>
                   </div>
                 </div>
@@ -1983,11 +2200,6 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                 </h2>
                 <HelpCircle className="h-4 w-4 shrink-0 text-[#2E6B4B]" />
               </div>
-              <p className="mt-1 text-xs text-[#4B646B]">
-                {assistantTab === 'mentor'
-                  ? 'Kiểm tra mâu thuẫn, nguồn dẫn chứng và độ khớp quan điểm.'
-                  : 'Đặt câu hỏi phản biện giúp em tự hoàn thiện bài (không viết hộ).'}
-              </p>
 
               <div className="mt-3 grid grid-cols-2 gap-1 rounded-lg border border-[#B7D4DB] bg-[#E3F0F2] p-1">
                 <button
@@ -1999,7 +2211,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                       : 'text-[#3C5860] hover:text-[#172B30]'
                   }`}
                 >
-                  Trợ lý Theo bước
+                  Theo bước
                   {stepAnalysis && stepAnalysis.contradictions.length > 0
                     ? ` (${stepAnalysis.contradictions.length})`
                     : ''}
@@ -2013,7 +2225,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                       : 'text-[#3C5860] hover:text-[#172B30]'
                   }`}
                 >
-                  Gợi mở Socrates ({activeProject.socraticHistory.length})
+                  Socrates ({activeProject.socraticHistory.length})
                 </button>
               </div>
             </div>
@@ -2049,14 +2261,14 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
               <>
                 <form onSubmit={handleRequestSocratic} className="mt-4 space-y-2.5">
               <label htmlFor="socratic-goal" className="block text-xs font-semibold text-[#2E6B4B]">
-                Em muốn kiểm chứng phần lập luận nào?
+                Muốn kiểm tra ý nào?
               </label>
               <textarea
                 id="socratic-goal"
                 rows={2}
                 value={socraticInput}
                 onChange={(e) => setSocraticInput(e.target.value)}
-                placeholder="VD: Thử phản biện luận cứ về công bằng giao thông, hoặc kiểm tra xem em còn thiếu dẫn chứng gì..."
+                placeholder="VD: Kiểm tra luận cứ, phản biện hoặc dẫn chứng..."
                 className="w-full rounded-lg border border-[#A5CBD6] bg-white px-3 py-2 text-sm text-[#172B30] placeholder:text-[#86A0A7] focus:border-[#2E7D96] focus:outline-none"
               />
               <div className="flex items-center justify-between gap-2">
@@ -2065,7 +2277,7 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                   onClick={() => onOpenArgumentMap()}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-[#2E7D96] hover:text-[#357350] whitespace-nowrap"
                 >
-                  Mở Bản đồ Lập luận
+                  Mở Bản đồ
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
                 <button
@@ -2075,15 +2287,15 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
                 >
                   <Send className="h-3.5 w-3.5" />
                   {loadingSocratic
-                    ? 'Đang đặt câu hỏi...'
+                    ? 'Đang tạo câu hỏi...'
                     : trialSocraticExhausted
-                      ? 'Đã hết lượt hỏi dùng thử'
-                      : 'Nhận câu hỏi gợi mở'}
+                      ? 'Hết lượt thử'
+                      : 'Nhận câu hỏi'}
                 </button>
               </div>
               {trialSocraticExhausted && (
                 <p className="text-xs text-[#9A6324]">
-                  Phiên bản dùng thử giới hạn tối đa {TRIAL_LIMITS.maxSocraticSessions} phiên Socrates và {TRIAL_LIMITS.maxAiCalls} lượt AI. Chờ Quản trị viên xác nhận tài khoản để mở khóa không giới hạn.
+                  Hết {TRIAL_LIMITS.maxSocraticSessions} lượt hỏi đáp học thử. Mở khóa khi tài khoản được duyệt.
                 </p>
               )}
               {socraticError && <p className="text-xs text-rose-700">{socraticError}</p>}
@@ -2092,8 +2304,8 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
             {/* Lịch sử gợi mở Socrates */}
             <div className="mt-6 space-y-5">
               {activeProject.socraticHistory.length === 0 ? (
-                <div className="animate-float-gentle rounded-lg border border-dashed border-[#8FC1CF] bg-[#EAF4F6] px-4 py-6 text-center text-xs text-[#3C5860]">
-                  Chưa có phiên gợi mở nào. Nhấn &ldquo;Nhận câu hỏi gợi mở&rdquo; ở trên để kiểm tra độ vững của bản đồ và bài viết.
+                <div className="animate-float-gentle rounded-lg border border-dashed border-[#8FC1CF] bg-[#EAF4F6] px-4 py-5 text-center text-xs text-[#3C5860]">
+                  Nhấn &ldquo;Nhận câu hỏi&rdquo; để kiểm tra lập luận.
                 </div>
               ) : (
                 activeProject.socraticHistory.map((interaction) => (
@@ -2716,6 +2928,14 @@ export const StudentStudio: React.FC<StudentStudioProps> = ({
           </div>
         )}
       </ZoomedBoxModal>
+
+      {/* Modal Thẻ kiến thức chuẩn phủ trên khung soạn thảo: đóng xong quay lại đúng con trỏ không mất bản nháp */}
+      <KnowledgeCardModal
+        card={openedKnowledgeCard}
+        recommendation={knowledgeRec}
+        returnLabel="Đóng & quay lại bài viết đang gõ"
+        onClose={handleCloseDraftKnowledgeCard}
+      />
     </div>
   );
 };

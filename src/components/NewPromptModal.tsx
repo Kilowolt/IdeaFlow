@@ -245,12 +245,10 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#DCEBED] px-6 py-4">
           <div>
             <h2 id="new-prompt-title" className="font-display text-xl font-semibold text-[#12262B]">
-              {mode === 'edit'
-                ? 'Đổi Đề tài Nghị luận Xã hội'
-                : 'Khởi tạo Đề tài Nghị luận Xã hội Mới'}
+              {mode === 'edit' ? 'Đổi chủ đề' : 'Tạo chủ đề mới'}
             </h2>
             <p className="mt-0.5 text-sm text-[#4B646B]">
-              Chọn đề tài gợi ý, nhờ AI đề xuất chủ đề mới khi chưa biết viết gì, hoặc tự nhập câu hỏi riêng.
+              Chọn chủ đề gợi ý hoặc tự nhập đề bài.
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -284,7 +282,7 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
                   <div className="flex items-center gap-2">
                     <Lightbulb className="h-4 w-4 text-[#2E6B4B]" />
                     <span className="text-xs font-semibold text-[#2E6B4B]">
-                      Chưa biết viết gì? Nhờ AI gợi ý chủ đề phù hợp
+                      Gợi ý chủ đề bằng AI
                     </span>
                   </div>
                   <button
@@ -292,7 +290,7 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
                     onClick={() => setShowSuggester((v) => !v)}
                     className="rounded-md border border-[#82B896] bg-white px-2.5 py-1 text-xs font-semibold text-[#2E6B4B] transition-colors hover:bg-[#E1F0E5]"
                   >
-                    {showSuggester ? 'Thu gọn' : 'Mở gợi ý chủ đề AI'}
+                    {showSuggester ? 'Thu gọn' : 'Mở gợi ý'}
                   </button>
                 </div>
 
@@ -326,7 +324,7 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
                         type="text"
                         value={customInterest}
                         onChange={(e) => setCustomInterest(e.target.value)}
-                        placeholder="Hoặc gõ chủ đề/mối quan tâm em thích (VD: áp lực điểm số, thể thao điện tử, AI làm bài tập...)"
+                        placeholder="Gõ điều em quan tâm (VD: áp lực điểm số, AI, thể thao...)"
                         className="flex-1 rounded-lg border border-[#A3CEB2] bg-white px-3 py-1.5 text-xs text-[#172B30] placeholder:text-[#7E989F] focus:border-[#2E6B4B] focus:outline-none"
                       />
                       <button
@@ -337,10 +335,10 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
                       >
                         <Sparkles className="h-3.5 w-3.5" />
                         {suggestLoading
-                          ? 'Đang tìm chủ đề...'
+                          ? 'Đang tìm...'
                           : trialAiExhausted
                             ? 'Hết lượt AI thử'
-                            : 'Gợi ý 3 chủ đề mới'}
+                            : 'Gợi ý 3 chủ đề'}
                       </button>
                     </div>
 
@@ -349,7 +347,7 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
                     {suggestedTopics.length > 0 && (
                       <div className="space-y-2">
                         <div className="text-[11px] font-medium text-[#357350]">
-                          Nhấn vào một chủ đề bên dưới để điền tự động vào biểu mẫu:
+                          Chọn 1 chủ đề để điền nhanh:
                         </div>
                         <div className="space-y-2">
                           {suggestedTopics.map((item) => {
@@ -392,7 +390,7 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
                       <div className="rounded-lg border border-[#B7D4DB] bg-white p-3">
                         <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1C5D73]">
                           <Compass className="h-3.5 w-3.5" />
-                          3 hướng khởi đầu gợi mở cho đề tài vừa chọn
+                          3 hướng mở bài gợi ý
                         </div>
                         <ul className="mt-1.5 space-y-1 text-xs leading-relaxed text-[#3C5860]">
                           {activeSuggestedTopic.starterAngles.map((angle, idx) => (
@@ -414,7 +412,7 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
             <div>
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs font-semibold text-[#1C5D73]">
-                  Chủ đề Nghị luận Gợi ý (Miễn phí)
+                  Chủ đề mẫu
                 </div>
                 <button
                   type="button"
@@ -427,8 +425,8 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
                 >
                   <PenLine className="h-3 w-3" />
                   {isPresetActive || activeSuggestedId
-                    ? 'Tự nhập chủ đề riêng (Xóa gợi ý)'
-                    : 'Đang tự nhập chủ đề riêng'}
+                    ? 'Tự nhập đề riêng'
+                    : 'Đang nhập đề riêng'}
                 </button>
               </div>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -518,15 +516,12 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
             <div className="rounded-xl border border-[#A5CBD6] bg-[#F5FAFA] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-[#12262B]">
-                  Chọn Nhóm Quan Điểm cho Luận đề này (Bắt buộc)
+                  Chọn quan điểm bài viết
                 </span>
                 <span className="text-[11px] font-medium text-[#2E6B4B]">
-                  Đổi linh hoạt khi viết · Thống nhất 1 nhóm khi nộp bài
+                  Có thể đổi lại khi viết
                 </span>
               </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-[#4B646B]">
-                Tài khoản không bị chia cố định theo nhóm. Em chọn lập trường riêng cho từng Luận đề để Giáo viên hiểu rõ hướng viết của em và AI cảnh báo kịp thời nếu bài viết bị lệch nhóm.
-              </p>
               <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 {(['agree', 'disagree', 'neutral'] as StanceGroup[]).map((id) => {
                   const meta = STANCE_GROUPS[id];
@@ -568,14 +563,14 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
             {mode === 'create' && (
               <div>
                 <label htmlFor="initial-thesis-input" className="block text-xs font-semibold text-[#3C5860]">
-                  Ý tưởng Luận điểm Ban đầu (Không bắt buộc)
+                  Ý tưởng ban đầu (tùy chọn)
                 </label>
                 <textarea
                   id="initial-thesis-input"
                   rows={2}
                   value={initialThesis}
                   onChange={(e) => setInitialThesis(e.target.value)}
-                  placeholder="Viết ngắn gọn quan điểm ban đầu bằng chính lời của em để khởi tạo Bản đồ lập luận..."
+                  placeholder="Ghi nhanh 1 câu suy nghĩ đầu tiên của em..."
                   className="mt-1.5 w-full rounded-lg border border-[#A5CBD6] bg-[#F9FCFC] px-3 py-2 text-sm text-[#172B30] placeholder:text-[#86A0A7] focus:border-[#2E7D96] focus:outline-none"
                 />
               </div>
@@ -586,7 +581,7 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
 
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[#DCEBED] bg-[#F8FCFC] px-6 py-4">
             <div className="text-xs text-[#4B646B]">
-              Lập trường đang chọn:{' '}
+              Quan điểm:{' '}
               <span className="font-semibold text-[#12262B]">
                 {STANCE_GROUPS[stanceGroup].label}
               </span>
@@ -599,7 +594,7 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
                 onClick={onClose}
                 className="rounded-lg border border-[#B7D4DB] bg-white px-4 py-2 text-sm font-medium text-[#3C5860] hover:bg-[#F3F9FA] disabled:opacity-50"
               >
-                Hủy / Quay lại
+                Hủy
               </button>
               <button
                 type="submit"
@@ -608,11 +603,11 @@ export const NewPromptModal: React.FC<NewPromptModalProps> = ({
               >
                 {submitting
                   ? mode === 'edit'
-                    ? 'Đang cập nhật...'
-                    : 'Đang khởi tạo...'
+                    ? 'Đang lưu...'
+                    : 'Đang tạo...'
                   : mode === 'edit'
-                    ? 'Lưu chủ đề mới'
-                    : 'Tạo không gian viết'}
+                    ? 'Lưu chủ đề'
+                    : 'Tạo bài viết'}
               </button>
             </div>
           </div>

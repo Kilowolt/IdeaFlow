@@ -2,24 +2,30 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Award,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Compass,
   Edit3,
+  FileSearch,
   FileText,
   GitBranch,
   HelpCircle,
   LayoutGrid,
   Link2,
+  Loader2,
   Maximize2,
+  MessageSquareText,
   Plus,
   RefreshCw,
+  RotateCcw,
   Save,
   ShieldCheck,
   Sparkles,
   Target,
   Trash2,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -29,14 +35,31 @@ import {
   type AssumptionRating,
   type EdgeRelation,
   type EssayProject,
+  type GuidedAnswerReview,
+  type GuidedAssignableNodeType,
   type GuidedQuestionMap,
+  type KnowledgeCard,
+  type KnowledgeRecommendContext,
+  type KnowledgeRecommendation,
   type NodeType,
+  type StanceGroup,
   type StepMentorAnalysis,
   type SuggestedTopicItem,
   type ThesisAssumptionCheck,
+  type TopicEvidenceSuggestion,
 } from '../types.ts';
 import { pickNextLuanDe } from '../data/suggestedPropositions.ts';
-import { GuidedQuestionMindmap } from './GuidedQuestionMindmap.tsx';
+import { getCuratedEvidenceForTopic } from '../data/curatedTopicPresets.ts';
+import {
+  GUIDED_ROLE_OPTIONS,
+  GuidedQuestionMindmap,
+  buildStarterGuidedMap,
+  getDefaultNodeTypeForStage,
+  getDefaultNodeTypeForSub,
+  getGuidedRoleLabel,
+  makeGuidedSourceKey,
+  type GuidedExportNodeItem,
+} from './GuidedQuestionMindmap.tsx';
 import { ZoomedBoxModal } from './ZoomedBoxModal.tsx';
 
 interface NodeProbeOutput {
@@ -54,7 +77,12 @@ interface ArgumentMapCanvasProps {
   stepAnalysis?: StepMentorAnalysis | null;
   stepMentorLoading?: boolean;
   onRunStepMentor?: (projectId: string, recentAction: string) => Promise<void>;
-  onSaveMap: (projectId: string, nodes: ArgumentNode[], edges: ArgumentEdge[]) => Promise<void>;
+  onSaveMap: (
+    projectId: string,
+    nodes: ArgumentNode[],
+    edges: ArgumentEdge[],
+    options?: { skipAutoMentor?: boolean }
+  ) => Promise<void>;
   onProbeNode: (projectId: string, nodeId: string) => Promise<NodeProbeOutput>;
   onGenerateThesisQuestions?: (
     projectId: string,
@@ -75,6 +103,36 @@ interface ArgumentMapCanvasProps {
     projectId: string,
     completedAnswers: Array<{ stageLabel: string; bigQuestion: string; bigAnswer: string }>
   ) => Promise<GuidedQuestionMap>;
+  onSuggestTopicEvidence?: (params: {
+    topicTitle: string;
+    topicPrompt: string;
+    stanceGroup?: StanceGroup;
+    focusStageLabel?: string;
+  }) => Promise<TopicEvidenceSuggestion[]>;
+  onReviewGuidedAnswer?: (params: {
+    topicTitle: string;
+    topicPrompt: string;
+    stanceGroup?: StanceGroup;
+    stageLabel: string;
+    question: string;
+    studentAnswer: string;
+    currentNodeType?: GuidedAssignableNodeType;
+    subAnswersSummary?: string;
+  }) => Promise<GuidedAnswerReview>;
+  approvedKnowledgeCards?: KnowledgeCard[];
+  onRecommendKnowledgeCard?: (
+    context: KnowledgeRecommendContext
+  ) => Promise<KnowledgeRecommendation | null>;
+  idleSuggestionEnabled?: boolean;
+  onToggleIdleSuggestion?: (enabled: boolean) => void;
+  onRenewLuanDe?: (
+    projectId: string,
+    topic: SuggestedTopicItem,
+    options?: {
+      nextNodes?: ArgumentNode[];
+      nextGuidedMap?: GuidedQuestionMap;
+    }
+  ) => Promise<void>;
   onReturnToDraft: () => void;
 }
 
@@ -151,6 +209,13 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
   onSuggestTopics,
   onSaveGuidedMap,
   onGenerateAiGuidedMap,
+  onSuggestTopicEvidence,
+  onReviewGuidedAnswer,
+  approvedKnowledgeCards = [],
+  onRecommendKnowledgeCard,
+  idleSuggestionEnabled = true,
+  onToggleIdleSuggestion,
+  onRenewLuanDe,
   onReturnToDraft,
 }) => {
   const trialNodesExhausted = isTrialMode && project.nodes.length >= TRIAL_LIMITS.maxNodes;
@@ -170,7 +235,10 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
   const [saving, setSaving] = useState(false);
   const [addingProposition, setAddingProposition] = useState(false);
   const [replacingPropositionId, setReplacingPropositionId] = useState<string | null>(null);
+  const [renewingLuanDe, setRenewingLuanDe] = useState(false);
+  const [renewNotice, setRenewNotice] = useState<string | null>(null);
   const propositionCycleRef = useRef(0);
+  const seenTopicsRef = useRef<string[]>([]);
 
   const [probeLoading, setProbeLoading] = useState(false);
   const [probeError, setProbeError] = useState<string | null>(null);
@@ -179,8 +247,87 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
   const [zoomedNodeId, setZoomedNodeId] = useState<string | null>(null);
   const [isEditingZoomed, setIsEditingZoomed] = useState(false);
 
-  // Kiểm chứng giả định cho Luận điểm trong Mindmap: tự đặt câu hỏi, ô trả lời & chấm độ chính xác
-  const [autoAskThesis, setAutoAskThesis] = useState(!isTrialMode);
+  // Liên kết Sơ đồ dẫn dắt <-> Sơ đồ tự do, Gợi ý bằng chứng & AI nhận xét nút lập luận
+  const [freeDrawer, setFreeDrawer] = useState<'none' | 'guided_import' | 'evidence'>('none');
+  const [guidedImportRoles, setGuidedImportRoles] = useState<
+    Record<string, GuidedAssignableNodeType>
+  >({});
+  const [freeAiEvidences, setFreeAiEvidences] = useState<TopicEvidenceSuggestion[]>([]);
+  const [freeEvidenceLoading, setFreeEvidenceLoading] = useState(false);
+  const [freeActionNotice, setFreeActionNotice] = useState<string | null>(null);
+  const [nodeReviewLoading, setNodeReviewLoading] = useState(false);
+  const [nodeReviewError, setNodeReviewError] = useState<string | null>(null);
+  const [nodeReviewsById, setNodeReviewsById] = useState<Record<string, GuidedAnswerReview>>({});
+  const [nodeUndoSnapshot, setNodeUndoSnapshot] = useState<{
+    nodeId: string;
+    reasoning: string;
+  } | null>(null);
+
+  const curatedTopicEvidences = useMemo(
+    () => getCuratedEvidenceForTopic(project.topicTitle, project.topicPrompt),
+    [project.topicTitle, project.topicPrompt]
+  );
+
+  const freeCombinedEvidences = useMemo(() => {
+    const seen = new Set<string>();
+    const list: TopicEvidenceSuggestion[] = [];
+    for (const item of [...curatedTopicEvidences, ...freeAiEvidences]) {
+      const k = item.title.trim().toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        list.push(item);
+      }
+    }
+    return list;
+  }, [curatedTopicEvidences, freeAiEvidences]);
+
+  const guidedAnswerEntries = useMemo(() => {
+    const stages = project.guidedMap?.stages || [];
+    const entries: Array<{
+      sourceKey: string;
+      kind: 'big' | 'sub';
+      stageLabel: string;
+      question: string;
+      answer: string;
+      defaultRole: GuidedAssignableNodeType;
+    }> = [];
+    for (const st of stages) {
+      if (st.bigAnswer?.trim()) {
+        entries.push({
+          sourceKey: makeGuidedSourceKey(st.id),
+          kind: 'big',
+          stageLabel: st.sectionLabel ? `${st.sectionLabel} · ${st.stageLabel}` : st.stageLabel,
+          question: st.bigQuestion,
+          answer: st.bigAnswer.trim(),
+          defaultRole: getDefaultNodeTypeForStage(st),
+        });
+      }
+      for (const sq of st.subQuestions || []) {
+        if (sq.answer?.trim()) {
+          entries.push({
+            sourceKey: makeGuidedSourceKey(st.id, sq.id),
+            kind: 'sub',
+            stageLabel: `${st.stageLabel} (ý nhỏ)`,
+            question: sq.question,
+            answer: sq.answer.trim(),
+            defaultRole: getDefaultNodeTypeForSub(st, sq.selectedNodeType),
+          });
+        }
+      }
+    }
+    return entries;
+  }, [project.guidedMap]);
+
+  const freeNodesBySourceKey = useMemo(() => {
+    const map = new Map<string, ArgumentNode>();
+    for (const n of nodes) {
+      if (n.sourceGuidedKey) map.set(n.sourceGuidedKey, n);
+    }
+    return map;
+  }, [nodes]);
+
+  // Kiểm chứng giả định cho Luận điểm trong Mindmap: mặc định tắt tự động gọi AI khi gõ (chỉ chạy khi bật thủ công hoặc bấm nút)
+  const [autoAskThesis, setAutoAskThesis] = useState(false);
   const autoAskTouchedRef = useRef(false);
   const [thesisQuestionsLoading, setThesisQuestionsLoading] = useState(false);
   const [thesisQuestionsError, setThesisQuestionsError] = useState<string | null>(null);
@@ -194,8 +341,8 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
   edgesRef.current = edges;
 
   useEffect(() => {
-    if (!autoAskTouchedRef.current) {
-      setAutoAskThesis(!isTrialMode);
+    if (isTrialMode) {
+      setAutoAskThesis(false);
     }
   }, [isTrialMode]);
 
@@ -282,11 +429,15 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
   }, [selectedNodeId]);
 
   const persistMap = useCallback(
-    async (nextNodes: ArgumentNode[], nextEdges: ArgumentEdge[]): Promise<boolean> => {
+    async (
+      nextNodes: ArgumentNode[],
+      nextEdges: ArgumentEdge[],
+      options?: { skipAutoMentor?: boolean }
+    ): Promise<boolean> => {
       setSaving(true);
       setProbeError(null);
       try {
-        await onSaveMap(project.id, nextNodes, nextEdges);
+        await onSaveMap(project.id, nextNodes, nextEdges, options);
         return true;
       } catch (err) {
         setProbeError(err instanceof Error ? err.message : 'Không thể lưu thay đổi bản đồ.');
@@ -300,7 +451,7 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
 
   const handleGenerateQuestionsForNode = useCallback(
     async (targetNode: ArgumentNode, options?: { isAuto?: boolean }) => {
-      if (!onGenerateThesisQuestions) return;
+      if (!onGenerateThesisQuestions || thesisQuestionsLoading) return;
       if (trialAiExhausted) {
         if (!options?.isAuto) {
           setThesisQuestionsError(
@@ -324,7 +475,7 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
           });
           setNodes(nextNodes);
           if (!isCompleted) {
-            await persistMap(nextNodes, edgesRef.current);
+            await persistMap(nextNodes, edgesRef.current, { skipAutoMentor: true });
           }
         }
       } catch (err) {
@@ -339,7 +490,14 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
         setThesisQuestionsLoading(false);
       }
     },
-    [onGenerateThesisQuestions, trialAiExhausted, project.id, isCompleted, persistMap]
+    [
+      onGenerateThesisQuestions,
+      thesisQuestionsLoading,
+      trialAiExhausted,
+      project.id,
+      isCompleted,
+      persistMap,
+    ]
   );
 
   // Tự động đặt câu hỏi kiểm chứng khi học sinh bắt đầu viết/sửa Luận đề, Luận điểm hoặc Luận cứ
@@ -393,7 +551,7 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
   ]);
 
   const handleRateCheckAnswer = async (node: ArgumentNode, check: ThesisAssumptionCheck) => {
-    if (!onRateAssumption) return;
+    if (!onRateAssumption || ratingLoadingId) return;
     const answerText = (answerDrafts[check.id] ?? check.studentAnswer ?? '').trim();
     if (answerText.length < 5) {
       setRatingError('Em hãy viết câu trả lời đầy đủ hơn (ít nhất 5 ký tự) trước khi chấm độ chính xác.');
@@ -419,7 +577,7 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
       });
       setNodes(nextNodes);
       if (!isCompleted) {
-        await persistMap(nextNodes, edgesRef.current);
+        await persistMap(nextNodes, edgesRef.current, { skipAutoMentor: true });
       }
     } catch (err) {
       setRatingError(
@@ -499,29 +657,17 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
     if (moved && !isCompleted) {
       const finalNodes = nodes.map((n) => (n.id === nodeId ? { ...n, x: lastX, y: lastY } : n));
       setNodes(finalNodes);
-      void persistMap(finalNodes, edges);
+      // Kéo thả tọa độ nút chỉ lưu vị trí, tuyệt đối không gọi AI ngầm
+      void persistMap(finalNodes, edges, { skipAutoMentor: true });
     } else {
       setZoomedNodeId(nodeId);
     }
   };
 
+  // Lấy nhanh Luận đề mới từ kho đề tài tuyển chọn (0 lượt gọi Gemini API khi bấm Đổi/Thêm Luận đề)
   const resolveFreshProposition = async (
     avoidTitles: string[]
   ): Promise<SuggestedTopicItem> => {
-    const normalizedAvoid = new Set(
-      avoidTitles.map((t) => t.trim().toLowerCase()).filter(Boolean)
-    );
-    if (onSuggestTopics && !trialAiExhausted) {
-      try {
-        const aiItems = await onSuggestTopics('', avoidTitles);
-        const picked =
-          aiItems.find((item) => !normalizedAvoid.has(item.title.trim().toLowerCase())) ||
-          aiItems[0];
-        if (picked) return picked;
-      } catch {
-        // Fallback sang kho Luận đề gợi ý sẵn nếu AI tạm gián đoạn
-      }
-    }
     const offset = propositionCycleRef.current;
     propositionCycleRef.current += 1;
     return pickNextLuanDe(avoidTitles, offset);
@@ -577,9 +723,72 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
       setNodes(nextNodes);
       setEdges(nextEdges);
       setSelectedNodeId(newNode.id);
-      await persistMap(nextNodes, nextEdges);
+      await persistMap(nextNodes, nextEdges, { skipAutoMentor: true });
     } finally {
       setAddingProposition(false);
+    }
+  };
+
+  const canRenewProjectLuanDe = !isCompleted && project.status !== 'ready_for_review';
+
+  const handleRenewProjectLuanDe = async () => {
+    if (!onRenewLuanDe || !canRenewProjectLuanDe || renewingLuanDe) return;
+    setRenewingLuanDe(true);
+    setProbeError(null);
+    setRenewNotice(null);
+    try {
+      const avoidTitles = [
+        project.topicTitle,
+        ...seenTopicsRef.current,
+        ...nodesRef.current.filter((n) => n.type === 'proposition').map((n) => n.title),
+      ];
+      const suggested = await resolveFreshProposition(avoidTitles);
+      seenTopicsRef.current = [...seenTopicsRef.current.slice(-10), project.topicTitle, suggested.title];
+
+      const cleanTitle = suggested.title.trim().slice(0, 160);
+      const cleanPrompt = suggested.prompt.trim().slice(0, 800);
+      const cleanCategory = (suggested.category || project.topicCategory || 'Đời sống Xã hội')
+        .trim()
+        .slice(0, 80);
+
+      // Đồng bộ nút Luận đề chính trong Bản đồ Tự do (nếu có)
+      const currentNodes = nodesRef.current;
+      const primaryProp =
+        currentNodes.find(
+          (n) =>
+            n.type === 'proposition' &&
+            n.title.trim().toLowerCase() === project.topicTitle.trim().toLowerCase()
+        ) || currentNodes.find((n) => n.type === 'proposition');
+
+      const nextNodes = primaryProp
+        ? currentNodes.map((n) =>
+            n.id === primaryProp.id
+              ? { ...n, title: cleanTitle, reasoning: cleanPrompt }
+              : n
+          )
+        : currentNodes;
+
+      // Tạo bộ câu hỏi dẫn dắt mới khớp với Luận đề vừa làm mới
+      const freshGuidedMap = buildStarterGuidedMap({
+        ...project,
+        topicTitle: cleanTitle,
+        topicPrompt: cleanPrompt,
+        topicCategory: cleanCategory,
+      });
+
+      if (primaryProp) {
+        setNodes(nextNodes);
+      }
+
+      await onRenewLuanDe(project.id, suggested, {
+        nextNodes: primaryProp ? nextNodes : undefined,
+        nextGuidedMap: freshGuidedMap,
+      });
+      setRenewNotice('Đã làm mới Luận đề và đồng bộ câu hỏi dẫn dắt trong bản đồ.');
+    } catch (err) {
+      setProbeError(err instanceof Error ? err.message : 'Chưa thể làm mới Luận đề lúc này.');
+    } finally {
+      setRenewingLuanDe(false);
     }
   };
 
@@ -587,24 +796,55 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
     if (isCompleted || replacingPropositionId) return;
     setReplacingPropositionId(targetNode.id);
     setProbeError(null);
+    setRenewNotice(null);
     try {
       const avoidTitles = [
         project.topicTitle,
         targetNode.title,
+        ...seenTopicsRef.current,
         ...nodesRef.current.filter((n) => n.type === 'proposition').map((n) => n.title),
       ];
       const suggested = await resolveFreshProposition(avoidTitles);
+      seenTopicsRef.current = [...seenTopicsRef.current.slice(-10), targetNode.title, suggested.title];
+      const cleanTitle = suggested.title.trim().slice(0, 160);
+      const cleanPrompt = suggested.prompt.trim().slice(0, 800);
+      const cleanCategory = (suggested.category || project.topicCategory || 'Đời sống Xã hội')
+        .trim()
+        .slice(0, 80);
+
       const nextNodes = nodesRef.current.map((n) =>
         n.id === targetNode.id
           ? {
               ...n,
-              title: suggested.title.trim().slice(0, 160),
-              reasoning: suggested.prompt.trim().slice(0, 800),
+              title: cleanTitle,
+              reasoning: cleanPrompt,
             }
           : n
       );
       setNodes(nextNodes);
-      await persistMap(nextNodes, edgesRef.current);
+
+      const propNodes = nodesRef.current.filter((n) => n.type === 'proposition');
+      const isPrimaryProposition =
+        propNodes.length === 1 ||
+        targetNode.title.trim().toLowerCase() === project.topicTitle.trim().toLowerCase();
+
+      if (isPrimaryProposition && onRenewLuanDe && canRenewProjectLuanDe) {
+        const freshGuidedMap = buildStarterGuidedMap({
+          ...project,
+          topicTitle: cleanTitle,
+          topicPrompt: cleanPrompt,
+          topicCategory: cleanCategory,
+        });
+        await onRenewLuanDe(project.id, suggested, {
+          nextNodes,
+          nextGuidedMap: freshGuidedMap,
+        });
+        setRenewNotice('Đã làm mới Luận đề và đồng bộ Bản đồ lập luận.');
+      } else {
+        await persistMap(nextNodes, edgesRef.current, { skipAutoMentor: true });
+      }
+    } catch (err) {
+      setProbeError(err instanceof Error ? err.message : 'Chưa thể đổi Luận đề cho nút này.');
     } finally {
       setReplacingPropositionId(null);
     }
@@ -769,64 +1009,223 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
   };
 
   const handleExportGuidedOutlineToNodes = useCallback(
-    async (items: Array<{ type: NodeType; title: string; reasoning: string }>) => {
+    async (
+      items: GuidedExportNodeItem[],
+      options?: { switchToFreeform?: boolean; targetParentId?: string | null }
+    ) => {
       if (items.length === 0) return;
       const baseNodes = [...nodesRef.current];
       const baseEdges = [...edgesRef.current];
       const maxAllowedNodes = isTrialMode ? TRIAL_LIMITS.maxNodes : 60;
       const maxAllowedEdges = isTrialMode ? TRIAL_LIMITS.maxEdges : 80;
 
-      const anchorId =
+      const rootId =
         baseNodes.find((n) => n.type === 'proposition')?.id || baseNodes[0]?.id || null;
-      const createdIds: string[] = [];
-      let prevId = anchorId;
+      const touchedIds: string[] = [];
+
+      const pickParentForType = (type: NodeType): string | null => {
+        if (options?.targetParentId && baseNodes.some((n) => n.id === options.targetParentId)) {
+          return options.targetParentId;
+        }
+        if (type === 'thesis') return rootId;
+        if (type === 'claim') {
+          return (
+            [...baseNodes].reverse().find((n) => n.type === 'thesis')?.id || rootId
+          );
+        }
+        if (type === 'evidence') {
+          return (
+            [...baseNodes].reverse().find((n) => n.type === 'claim')?.id ||
+            [...baseNodes].reverse().find((n) => n.type === 'thesis')?.id ||
+            rootId
+          );
+        }
+        if (type === 'counterargument') {
+          return (
+            [...baseNodes].reverse().find((n) => n.type === 'thesis')?.id || rootId
+          );
+        }
+        if (type === 'rebuttal') {
+          return (
+            [...baseNodes].reverse().find((n) => n.type === 'counterargument')?.id ||
+            [...baseNodes].reverse().find((n) => n.type === 'thesis')?.id ||
+            rootId
+          );
+        }
+        return rootId;
+      };
+
+      const relationForType = (type: NodeType): EdgeRelation => {
+        if (type === 'counterargument') return 'challenges';
+        if (type === 'rebuttal') return 'rebuts';
+        if (type === 'evidence') return 'evidences';
+        return 'supports';
+      };
 
       items.forEach((item, idx) => {
+        const existingIdx = item.sourceGuidedKey
+          ? baseNodes.findIndex((n) => n.sourceGuidedKey === item.sourceGuidedKey)
+          : -1;
+
+        if (existingIdx >= 0) {
+          const prev = baseNodes[existingIdx];
+          baseNodes[existingIdx] = {
+            ...prev,
+            type: item.type,
+            title: item.title.slice(0, 140),
+            reasoning: item.reasoning.slice(0, 600),
+          };
+          touchedIds.push(prev.id);
+          if (
+            options?.targetParentId &&
+            options.targetParentId !== prev.id &&
+            baseNodes.some((n) => n.id === options.targetParentId)
+          ) {
+            const targetParent = options.targetParentId;
+            const alreadyLinkedToTarget = baseEdges.some(
+              (e) =>
+                (e.fromId === prev.id && e.toId === targetParent) ||
+                (e.fromId === targetParent && e.toId === prev.id)
+            );
+            if (!alreadyLinkedToTarget) {
+              // Remove previous auto-generated outgoing edges from this guided node before re-attaching
+              for (let ei = baseEdges.length - 1; ei >= 0; ei -= 1) {
+                if (baseEdges[ei].fromId === prev.id) {
+                  baseEdges.splice(ei, 1);
+                }
+              }
+              if (baseEdges.length < maxAllowedEdges) {
+                baseEdges.push({
+                  id: `gedge-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+                  fromId: prev.id,
+                  toId: targetParent,
+                  relation: relationForType(item.type),
+                });
+              }
+            }
+          }
+          return;
+        }
+
         if (baseNodes.length >= maxAllowedNodes) return;
-        const id = `guided-${Date.now().toString(36)}-${idx}`;
-        const col = idx % 2;
-        const row = Math.floor(idx / 2);
+        const parentId = pickParentForType(item.type);
+        const id = `guided-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 5)}`;
+        const countByType = baseNodes.filter((n) => n.type === item.type).length;
+        const laneX =
+          item.type === 'thesis'
+            ? 90 + countByType * 270
+            : item.type === 'claim'
+              ? 70 + (countByType % 3) * 265
+              : item.type === 'evidence'
+                ? 90 + (countByType % 3) * 265
+                : item.type === 'counterargument'
+                  ? 560 + (countByType % 2) * 260
+                  : 560 + (countByType % 2) * 260;
+        const laneY =
+          item.type === 'thesis'
+            ? 210
+            : item.type === 'claim'
+              ? 380 + Math.floor(countByType / 3) * 165
+              : item.type === 'evidence'
+                ? 550 + Math.floor(countByType / 3) * 165
+                : item.type === 'counterargument'
+                  ? 230 + Math.floor(countByType / 2) * 170
+                  : 420 + Math.floor(countByType / 2) * 170;
+
         baseNodes.push({
           id,
           type: item.type,
           title: item.title.slice(0, 140),
           reasoning: item.reasoning.slice(0, 600),
-          x: 70 + col * 290,
-          y: 230 + row * 170,
+          x: laneX,
+          y: laneY,
           aiProbedCount: 0,
+          sourceGuidedKey: item.sourceGuidedKey,
         });
-        createdIds.push(id);
-        if (prevId && baseEdges.length < maxAllowedEdges) {
-          const relation: EdgeRelation =
-            item.type === 'counterargument'
-              ? 'challenges'
-              : item.type === 'rebuttal'
-                ? 'rebuts'
-                : item.type === 'evidence'
-                  ? 'evidences'
-                  : 'supports';
-          baseEdges.push({
-            id: `gedge-${Date.now().toString(36)}-${idx}`,
-            fromId: prevId,
-            toId: id,
-            relation,
-          });
+        touchedIds.push(id);
+
+        if (parentId && parentId !== id && baseEdges.length < maxAllowedEdges) {
+          const alreadyConnected = baseEdges.some(
+            (e) =>
+              (e.fromId === parentId && e.toId === id) ||
+              (e.fromId === id && e.toId === parentId)
+          );
+          if (!alreadyConnected) {
+            baseEdges.push({
+              id: `gedge-${Date.now().toString(36)}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+              fromId: id,
+              toId: parentId,
+              relation: relationForType(item.type),
+            });
+          }
         }
-        prevId = id;
       });
 
       setNodes(baseNodes);
       setEdges(baseEdges);
-      if (createdIds[0]) {
-        setSelectedNodeId(createdIds[0]);
+      if (touchedIds[0]) {
+        setSelectedNodeId(touchedIds[0]);
       }
       if (!isCompleted) {
-        await persistMap(baseNodes, baseEdges);
+        await persistMap(baseNodes, baseEdges, { skipAutoMentor: true });
       }
-      setMapSection('freeform');
+      if (options?.switchToFreeform !== false) {
+        setMapSection('freeform');
+      }
     },
     [isCompleted, isTrialMode, persistMap]
   );
+
+  const handleFetchFreeEvidences = async () => {
+    if (!onSuggestTopicEvidence || freeEvidenceLoading || trialAiExhausted) return;
+    setFreeEvidenceLoading(true);
+    setFreeActionNotice(null);
+    try {
+      const list = await onSuggestTopicEvidence({
+        topicTitle: project.topicTitle,
+        topicPrompt: project.topicPrompt,
+        stanceGroup: project.stanceGroup,
+        focusStageLabel: selectedNode ? NODE_META[selectedNode.type].label : undefined,
+      });
+      setFreeAiEvidences(list);
+      if (list.length > 0) {
+        setFreeActionNotice(`Đã gợi ý ${list.length} bằng chứng bám sát đề bài.`);
+      }
+    } catch (err) {
+      setProbeError(err instanceof Error ? err.message : 'Chưa thể gợi ý bằng chứng lúc này.');
+    } finally {
+      setFreeEvidenceLoading(false);
+    }
+  };
+
+  const handleReviewSelectedNode = async () => {
+    if (!onReviewGuidedAnswer || !selectedNode || nodeReviewLoading || trialAiExhausted) return;
+    if (selectedNode.reasoning.trim().length < 8) {
+      setNodeReviewError('Hãy viết ít nhất 1 câu ở phần Nội dung lập luận để AI nhận xét.');
+      return;
+    }
+    setNodeReviewLoading(true);
+    setNodeReviewError(null);
+    try {
+      const currentRole = (
+        selectedNode.type === 'proposition' ? 'thesis' : selectedNode.type
+      ) as GuidedAssignableNodeType;
+      const review = await onReviewGuidedAnswer({
+        topicTitle: project.topicTitle,
+        topicPrompt: project.topicPrompt,
+        stanceGroup: project.stanceGroup,
+        stageLabel: `Bản đồ tự do · ${NODE_META[selectedNode.type].label}`,
+        question: selectedNode.title || NODE_META[selectedNode.type].label,
+        studentAnswer: selectedNode.reasoning.trim(),
+        currentNodeType: currentRole,
+      });
+      setNodeReviewsById((prev) => ({ ...prev, [selectedNode.id]: review }));
+    } catch (err) {
+      setNodeReviewError(err instanceof Error ? err.message : 'Chưa thể nhận xét nút lập luận lúc này.');
+    } finally {
+      setNodeReviewLoading(false);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-[1400px] px-6 py-6">
@@ -854,9 +1253,30 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
                 </>
               )}
             </div>
-            <h1 className="mt-1 font-display text-2xl font-semibold text-[#12262B]">
-              {project.topicTitle}
-            </h1>
+            <div className="mt-1 flex flex-wrap items-center gap-2.5">
+              <h1 className="font-display text-2xl font-semibold text-[#12262B]">
+                {project.topicTitle}
+              </h1>
+              {onRenewLuanDe && !isCompleted && (
+                <button
+                  type="button"
+                  disabled={renewingLuanDe || !canRenewProjectLuanDe}
+                  onClick={() => void handleRenewProjectLuanDe()}
+                  title={
+                    !canRenewProjectLuanDe
+                      ? 'Bài đang nộp cho Giáo viên — thu hồi bài nộp nếu em muốn làm mới Luận đề'
+                      : 'Đổi sang một Luận đề mới ngay trong Bản đồ lập luận'
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#89BDCC] bg-[#EDF6F8] px-2.5 py-1 text-xs font-semibold text-[#1C5D73] transition-colors hover:bg-[#DFEFF3] disabled:opacity-50 whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${renewingLuanDe ? 'animate-spin' : ''}`} />
+                  {renewingLuanDe ? 'Đang đổi...' : 'Đổi luận đề'}
+                </button>
+              )}
+            </div>
+            {renewNotice && (
+              <p className="mt-1 text-xs font-medium text-[#2E6B4B]">{renewNotice}</p>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -878,7 +1298,7 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
                 }`}
               >
                 <HelpCircle className="h-3.5 w-3.5" />
-                Sơ đồ Câu hỏi Dẫn dắt
+                Sơ đồ dẫn dắt
               </button>
               <button
                 type="button"
@@ -892,7 +1312,7 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
                 }`}
               >
                 <GitBranch className="h-3.5 w-3.5" />
-                Bản đồ Lập luận Tự do
+                Bản đồ tự do
               </button>
             </div>
 
@@ -901,7 +1321,7 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
               onClick={onReturnToDraft}
               className="rounded-lg bg-gradient-to-r from-[#2E7D96] to-[#4A9369] px-3.5 py-2 text-xs font-semibold text-white shadow-xs whitespace-nowrap"
             >
-              Quay lại Bài Viết
+              Về bài viết
             </button>
           </div>
         </div>
@@ -982,8 +1402,42 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
               className="inline-flex items-center gap-1 rounded-lg border border-[#B7D4DB] bg-white px-3 py-1.5 text-xs font-medium text-[#3C5860] hover:bg-[#F3F9FA] whitespace-nowrap"
             >
               <LayoutGrid className="h-3.5 w-3.5" />
-              Tự động sắp xếp
+              Sắp xếp
             </button>
+            {!isCompleted && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFreeDrawer((prev) =>
+                      prev === 'guided_import' ? 'none' : 'guided_import'
+                    )
+                  }
+                  className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    freeDrawer === 'guided_import'
+                      ? 'border-[#2E7D96] bg-[#2E7D96] text-white'
+                      : 'border-[#89BDCC] bg-[#F3FAFC] text-[#144B5E] hover:bg-[#E5F3F7]'
+                  }`}
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                  Ý từ Sơ đồ dẫn dắt ({guidedAnswerEntries.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setFreeDrawer((prev) => (prev === 'evidence' ? 'none' : 'evidence'))
+                  }
+                  className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    freeDrawer === 'evidence'
+                      ? 'border-[#2E6B4B] bg-[#2E6B4B] text-white'
+                      : 'border-[#8FC4A3] bg-[#F4FAF6] text-[#1F5E3B] hover:bg-[#E4F3E9]'
+                  }`}
+                >
+                  <FileSearch className="h-3.5 w-3.5" />
+                  Gợi ý bằng chứng ({freeCombinedEvidences.length})
+                </button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -994,13 +1448,280 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
           isCompleted={isCompleted}
           isTrialMode={isTrialMode}
           trialAiExhausted={trialAiExhausted}
+          existingFreeNodes={nodes}
+          approvedKnowledgeCards={approvedKnowledgeCards}
+          onRecommendKnowledgeCard={onRecommendKnowledgeCard}
+          idleSuggestionEnabled={idleSuggestionEnabled}
+          onToggleIdleSuggestion={onToggleIdleSuggestion}
           onSaveGuidedMap={onSaveGuidedMap}
           onGenerateAiGuidedMap={onGenerateAiGuidedMap}
           onExportOutlineToNodes={handleExportGuidedOutlineToNodes}
+          onSwitchToFreeMap={() => setMapSection('freeform')}
+          onSuggestTopicEvidence={onSuggestTopicEvidence}
+          onReviewGuidedAnswer={onReviewGuidedAnswer}
+          onRenewLuanDe={onRenewLuanDe ? handleRenewProjectLuanDe : undefined}
+          renewingLuanDe={renewingLuanDe}
+          canRenewLuanDe={canRenewProjectLuanDe}
           onReturnToDraft={onReturnToDraft}
         />
       ) : (
         <>
+          {freeActionNotice && (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-[#8FC4A3] bg-[#EFF8F2] px-3.5 py-2 text-xs font-medium text-[#1F5E3B]">
+              <span>{freeActionNotice}</span>
+              <button
+                type="button"
+                onClick={() => setFreeActionNotice(null)}
+                className="rounded p-0.5 hover:bg-[#DFEFE4]"
+                aria-label="Đóng thông báo"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* Ngăn kéo lấy câu trả lời từ Sơ đồ dẫn dắt sang Sơ đồ tự do (chọn Luận điểm / Luận cứ / ...) */}
+          {freeDrawer === 'guided_import' && !isCompleted && (
+            <div className="mb-4 rounded-xl border border-[#89BDCC] bg-[#F7FBFA] p-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-sm font-semibold text-[#144B5E]">
+                    Đưa câu trả lời từ Sơ đồ dẫn dắt vào Sơ đồ tự do
+                  </h3>
+                  <p className="text-xs text-[#4B646B]">
+                    Chọn vai trò (Luận điểm / Luận cứ / Dẫn chứng / Phản biện / Bác bỏ) cho từng ý em đã trả lời.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {guidedAnswerEntries.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const payload: GuidedExportNodeItem[] = guidedAnswerEntries.map((entry) => ({
+                          sourceGuidedKey: entry.sourceKey,
+                          type: guidedImportRoles[entry.sourceKey] ?? entry.defaultRole,
+                          title: `${entry.stageLabel}: ${entry.question.slice(0, 72)}`,
+                          reasoning: entry.answer,
+                        }));
+                        void handleExportGuidedOutlineToNodes(payload, { switchToFreeform: false }).then(
+                          () => setFreeActionNotice(`Đã đồng bộ ${payload.length} ý từ Sơ đồ dẫn dắt.`)
+                        );
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#2E7D96] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#23657B]"
+                    >
+                      <GitBranch className="h-3.5 w-3.5" />
+                      Đồng bộ tất cả
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setFreeDrawer('none')}
+                    className="rounded-lg border border-[#C8DFE5] bg-white p-1.5 text-[#4B646B] hover:bg-[#EEF6F8]"
+                    aria-label="Đóng bảng Sơ đồ dẫn dắt"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {guidedAnswerEntries.length === 0 ? (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-[#B7D4DB] bg-white px-3.5 py-3 text-xs text-[#4B646B]">
+                  <span>Chưa có câu trả lời nào trong Sơ đồ dẫn dắt.</span>
+                  <button
+                    type="button"
+                    onClick={() => setMapSection('guided')}
+                    className="font-semibold text-[#1C5D73] hover:underline"
+                  >
+                    Sang Sơ đồ dẫn dắt để trả lời →
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-3 grid max-h-72 grid-cols-1 gap-2.5 overflow-y-auto md:grid-cols-2">
+                  {guidedAnswerEntries.map((entry) => {
+                    const chosenRole = guidedImportRoles[entry.sourceKey] ?? entry.defaultRole;
+                    const linkedNode = freeNodesBySourceKey.get(entry.sourceKey);
+                    return (
+                      <div
+                        key={entry.sourceKey}
+                        className="flex flex-col justify-between gap-2 rounded-lg border border-[#D1E5EA] bg-white p-3 text-xs"
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="font-semibold text-[#1C5D73]">{entry.stageLabel}</span>
+                            {linkedNode && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-[#E5F4EB] px-1.5 py-0.5 text-[10px] font-semibold text-[#1F5E3B]">
+                                <Check className="h-3 w-3" />
+                                Đã nối ({getGuidedRoleLabel(linkedNode.type as GuidedAssignableNodeType)})
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-1 line-clamp-2 text-[11px] text-[#2C444B]">
+                            {entry.answer}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EDF5F7] pt-2">
+                          <select
+                            aria-label={`Vai trò cho ${entry.stageLabel}`}
+                            value={chosenRole}
+                            onChange={(e) =>
+                              setGuidedImportRoles((prev) => ({
+                                ...prev,
+                                [entry.sourceKey]: e.target.value as GuidedAssignableNodeType,
+                              }))
+                            }
+                            className="rounded-md border border-[#B7D4DB] bg-[#FAFDFD] px-2 py-1 text-[11px] font-semibold text-[#144B5E]"
+                          >
+                            {GUIDED_ROLE_OPTIONS.map((opt) => (
+                              <option key={opt.type} value={opt.type}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={
+                              !linkedNode && isTrialMode && nodes.length >= TRIAL_LIMITS.maxNodes
+                            }
+                            onClick={() =>
+                              void handleExportGuidedOutlineToNodes(
+                                [
+                                  {
+                                    sourceGuidedKey: entry.sourceKey,
+                                    type: chosenRole,
+                                    title: `${entry.stageLabel}: ${entry.question.slice(0, 72)}`,
+                                    reasoning: entry.answer,
+                                  },
+                                ],
+                                { switchToFreeform: false }
+                              ).then(() =>
+                                setFreeActionNotice(
+                                  `Đã ${linkedNode ? 'cập nhật' : 'đưa'} "${entry.stageLabel}" vào sơ đồ (${getGuidedRoleLabel(chosenRole)}).`
+                                )
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-[#8FC4A3] bg-[#EFF8F2] px-2.5 py-1 text-[11px] font-semibold text-[#1F5E3B] hover:bg-[#E1F1E6] disabled:opacity-45"
+                          >
+                            <Plus className="h-3 w-3" />
+                            {linkedNode ? 'Cập nhật nút' : 'Đưa vào sơ đồ'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Ngăn kéo Gợi ý bằng chứng cho đề cụ thể */}
+          {freeDrawer === 'evidence' && !isCompleted && (
+            <div className="mb-4 rounded-xl border border-[#8FC4A3] bg-[#F4FAF6] p-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-sm font-semibold text-[#1F5E3B]">
+                    Gợi ý bằng chứng bám sát đề: {project.topicTitle}
+                  </h3>
+                  <p className="text-xs text-[#3D5B4B]">
+                    Nhấn &ldquo;+ Nút Dẫn chứng&rdquo; để gắn trực tiếp vào luận cứ / luận điểm đang chọn.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {onSuggestTopicEvidence && (
+                    <button
+                      type="button"
+                      disabled={freeEvidenceLoading || trialAiExhausted}
+                      onClick={() => void handleFetchFreeEvidences()}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#2E6B4B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#23543A] disabled:opacity-50"
+                    >
+                      {freeEvidenceLoading ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5" />
+                      )}
+                      {freeEvidenceLoading ? 'Đang tìm...' : 'Gợi ý bằng chứng AI'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setFreeDrawer('none')}
+                    className="rounded-lg border border-[#BBDAC6] bg-white p-1.5 text-[#3D5B4B] hover:bg-[#E8F4EC]"
+                    aria-label="Đóng gợi ý bằng chứng"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {freeCombinedEvidences.length === 0 ? (
+                <div className="mt-3 rounded-lg border border-dashed border-[#BBDAC6] bg-white px-3.5 py-3 text-xs text-[#3D5B4B]">
+                  Chưa có kho bằng chứng sẵn cho đề này. Nhấn <strong>Gợi ý bằng chứng AI</strong> để lấy 4 gợi ý sát đề.
+                </div>
+              ) : (
+                <div className="mt-3 grid max-h-72 grid-cols-1 gap-2.5 overflow-y-auto md:grid-cols-2">
+                  {freeCombinedEvidences.map((ev) => {
+                    const evKey = `evidence:${ev.id}`;
+                    const linked = freeNodesBySourceKey.has(evKey);
+                    const targetParent =
+                      selectedNode &&
+                      (selectedNode.type === 'claim' ||
+                        selectedNode.type === 'thesis' ||
+                        selectedNode.type === 'counterargument')
+                        ? selectedNode.id
+                        : null;
+                    return (
+                      <div
+                        key={ev.id}
+                        className="flex flex-col justify-between gap-2 rounded-lg border border-[#CFE5D7] bg-white p-3 text-xs"
+                      >
+                        <div className="space-y-1">
+                          <div className="font-semibold text-[#12262B]">{ev.title}</div>
+                          <p className="text-[11px] leading-relaxed text-[#2C444B]">{ev.summary}</p>
+                          <p className="text-[10px] text-[#59747B]">
+                            <span className="font-semibold">Kiểm chứng:</span> {ev.sourceHint}
+                          </p>
+                          <p className="text-[10px] text-[#1F5E3B]">
+                            <span className="font-semibold">Cách dùng:</span> {ev.howToUse}
+                          </p>
+                        </div>
+                        <div className="flex items-center justify-end border-t border-[#EDF5F0] pt-2">
+                          <button
+                            type="button"
+                            disabled={
+                              !linked && isTrialMode && nodes.length >= TRIAL_LIMITS.maxNodes
+                            }
+                            onClick={() =>
+                              void handleExportGuidedOutlineToNodes(
+                                [
+                                  {
+                                    sourceGuidedKey: evKey,
+                                    type: 'evidence',
+                                    title: ev.title,
+                                    reasoning: `${ev.summary}\n[Kiểm chứng: ${ev.sourceHint}]`,
+                                  },
+                                ],
+                                { switchToFreeform: false, targetParentId: targetParent }
+                              ).then(() =>
+                                setFreeActionNotice(
+                                  linked
+                                    ? 'Đã cập nhật nút Dẫn chứng trên sơ đồ.'
+                                    : 'Đã thêm nút Dẫn chứng và nối vào sơ đồ.'
+                                )
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-[#8FC4A3] bg-[#EFF8F2] px-2.5 py-1 text-[11px] font-semibold text-[#1F5E3B] hover:bg-[#E1F1E6] disabled:opacity-45"
+                          >
+                            {linked ? <Check className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+                            {linked ? 'Đã có trên sơ đồ' : '+ Nút Dẫn chứng'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Không gian 2 vùng */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Khung Bản đồ Trực quan (8 cột) */}
@@ -1222,6 +1943,26 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
                           <span className="font-mono text-[10px] font-normal text-[#59747B] tabular-nums">
                             {node.aiProbedCount}×
                           </span>
+                          {node.type === 'proposition' && !isCompleted && (
+                            <button
+                              type="button"
+                              disabled={replacingPropositionId === node.id}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleReplacePropositionNode(node);
+                              }}
+                              title="Làm mới Luận đề cho nút này"
+                              aria-label={`Làm mới Luận đề ${node.title}`}
+                              className="rounded p-1 text-[#1C5D73] transition-colors hover:bg-[#D5ECF2] disabled:opacity-45"
+                            >
+                              <RefreshCw
+                                className={`h-3.5 w-3.5 ${
+                                  replacingPropositionId === node.id ? 'animate-spin' : ''
+                                }`}
+                              />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onPointerDown={(e) => e.stopPropagation()}
@@ -1257,18 +1998,15 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
         <aside className="lg:col-span-4">
           <div className="rounded-xl border border-[#A5CBD6] bg-white p-5 text-[#172B30] shadow-[0_8px_28px_rgba(46,125,150,0.08)]">
             {!selectedNode ? (
-              <div className="py-12 text-center text-sm text-[#4B646B]">
-                Chọn một nút trên bản đồ để chỉnh sửa nội dung hoặc yêu cầu AI đặt câu hỏi chất vấn logic.
+              <div className="py-10 text-center text-sm text-[#4B646B]">
+                Chọn 1 nút trên sơ đồ để sửa hoặc hỏi AI.
               </div>
             ) : (
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-[#DCEBED] pb-3">
                   <div>
                     <div className="text-xs font-semibold text-[#1C5D73]">
-                      Chi tiết Nút · {NODE_META[selectedNode.type].label}
-                    </div>
-                    <div className="text-xs text-[#59747B]">
-                      Tinh chỉnh lập luận hoặc kiểm tra giả định ẩn
+                      {NODE_META[selectedNode.type].label}
                     </div>
                   </div>
                   {nodes.length > 1 && (
@@ -1285,8 +2023,8 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
 
                 {selectedNode.type === 'proposition' && !isCompleted && (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-[#9CC7D4] bg-[#EDF6F8] px-3 py-2">
-                    <span className="text-[11px] leading-snug text-[#1C5D73]">
-                      Muốn hệ thống gợi ý một Luận đề khác cho nút này?
+                    <span className="text-[11px] text-[#1C5D73]">
+                      Đổi sang luận đề khác?
                     </span>
                     <button
                       type="button"
@@ -1295,16 +2033,41 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
                       className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#2E7D96] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#23657B] disabled:opacity-50 whitespace-nowrap"
                     >
                       <RefreshCw className="h-3 w-3" />
-                      {replacingPropositionId === selectedNode.id
-                        ? 'Đang đổi...'
-                        : 'Đổi Luận đề mới'}
+                      {replacingPropositionId === selectedNode.id ? 'Đang đổi...' : 'Đổi luận đề'}
                     </button>
+                  </div>
+                )}
+
+                {selectedNode.type !== 'proposition' && !isCompleted && (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-[#DCEBED] bg-[#F7FBFA] px-3 py-1.5">
+                    <label
+                      htmlFor="node-role-select"
+                      className="text-[11px] font-semibold text-[#35525A]"
+                    >
+                      Vai trò nút
+                    </label>
+                    <select
+                      id="node-role-select"
+                      value={selectedNode.type}
+                      onChange={(e) =>
+                        handleUpdateSelectedNode({
+                          type: e.target.value as GuidedAssignableNodeType,
+                        })
+                      }
+                      className="rounded-md border border-[#B7D4DB] bg-white px-2 py-1 text-[11px] font-semibold text-[#144B5E] focus:border-[#2E7D96] focus:outline-none"
+                    >
+                      {GUIDED_ROLE_OPTIONS.map((opt) => (
+                        <option key={opt.type} value={opt.type}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 )}
 
                 <div>
                   <label htmlFor="node-title" className="block text-xs font-medium text-[#3C5860]">
-                    Tiêu đề Nút
+                    Tiêu đề
                   </label>
                   <input
                     id="node-title"
@@ -1317,7 +2080,7 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
 
                 <div>
                   <label htmlFor="node-reasoning" className="block text-xs font-medium text-[#3C5860]">
-                    Lập luận của Học sinh
+                    Nội dung lập luận
                   </label>
                   <textarea
                     id="node-reasoning"
@@ -1330,7 +2093,7 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
 
                 <div>
                   <label htmlFor="node-warrant" className="block text-xs font-medium text-[#3C5860]">
-                    Cầu nối Logic / Giả định nền tảng
+                    Lí do liên kết (tùy chọn)
                   </label>
                   <textarea
                     id="node-warrant"
@@ -1340,38 +2103,153 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
                       setWarrantResponse(e.target.value);
                       handleUpdateSelectedNode({ warrantNote: e.target.value });
                     }}
-                    placeholder="Vì sao dẫn chứng hoặc luận cứ này thực sự chứng minh cho luận điểm chính?"
+                    placeholder="Vì sao ý này chứng minh cho luận điểm?"
                     className="mt-1 w-full rounded-lg border border-[#B7D4DB] bg-[#F9FCFC] px-3 py-2 text-xs leading-relaxed text-[#172B30] placeholder:text-[#86A0A7] focus:border-[#2E7D96] focus:outline-none"
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <button
                     type="button"
                     onClick={handleSaveSelectedDetails}
-                    className="rounded-lg border border-[#9CC7D4] px-3.5 py-2 text-xs font-medium text-[#1C5D73] hover:bg-[#EAF4F6] whitespace-nowrap"
+                    className="rounded-lg border border-[#9CC7D4] px-3 py-2 text-xs font-medium text-[#1C5D73] hover:bg-[#EAF4F6] whitespace-nowrap"
                   >
-                    Lưu chỉnh sửa
+                    Lưu
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleTriggerProbe}
-                    disabled={probeLoading || trialAiExhausted}
-                    title={
-                      trialAiExhausted
-                        ? 'Đã hết 3/3 lượt trợ lý AI trong chế độ dùng thử'
-                        : undefined
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#4A9369] px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#3A7B56] disabled:opacity-60 whitespace-nowrap"
-                  >
-                    <HelpCircle className="h-3.5 w-3.5" />
-                    {probeLoading
-                      ? 'Đang chất vấn...'
-                      : trialAiExhausted
-                        ? 'Hết lượt AI dùng thử'
-                        : 'Chất vấn nút bằng AI'}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {onReviewGuidedAnswer && selectedNode.type !== 'proposition' && !isCompleted && (
+                      <button
+                        type="button"
+                        disabled={
+                          nodeReviewLoading ||
+                          trialAiExhausted ||
+                          selectedNode.reasoning.trim().length < 8
+                        }
+                        onClick={() => void handleReviewSelectedNode()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#7FB2C2] bg-[#EDF6F8] px-2.5 py-2 text-xs font-semibold text-[#1C5D73] hover:bg-[#DFEFF3] disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {nodeReviewLoading ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <MessageSquareText className="h-3.5 w-3.5" />
+                        )}
+                        {nodeReviewLoading ? 'Đang nhận xét...' : 'AI nhận xét'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleTriggerProbe}
+                      disabled={probeLoading || trialAiExhausted}
+                      title={
+                        trialAiExhausted
+                          ? 'Đã hết lượt AI dùng thử'
+                          : undefined
+                      }
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-[#4A9369] px-3 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#3A7B56] disabled:opacity-60 whitespace-nowrap"
+                    >
+                      <HelpCircle className="h-3.5 w-3.5" />
+                      {probeLoading
+                        ? 'Đang hỏi AI...'
+                        : trialAiExhausted
+                          ? 'Hết lượt AI'
+                          : 'Hỏi AI kiểm tra'}
+                    </button>
+                  </div>
                 </div>
+
+                {nodeReviewError && <p className="text-xs text-rose-700">{nodeReviewError}</p>}
+
+                {nodeUndoSnapshot && nodeUndoSnapshot.nodeId === selectedNode.id && !isCompleted && (
+                  <div className="flex items-center justify-between rounded-lg border border-[#DCEBED] bg-[#F7FBFA] px-2.5 py-1.5 text-[11px] text-[#35525A]">
+                    <span>Đã áp dụng gợi ý điều chỉnh.</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleUpdateSelectedNode({ reasoning: nodeUndoSnapshot.reasoning });
+                        setNodeUndoSnapshot(null);
+                      }}
+                      className="inline-flex items-center gap-1 font-semibold text-[#1C5D73] hover:underline"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      Hoàn tác
+                    </button>
+                  </div>
+                )}
+
+                {nodeReviewsById[selectedNode.id] && (() => {
+                  const rv = nodeReviewsById[selectedNode.id];
+                  return (
+                    <div className="rounded-xl border border-[#A5CBD6] bg-[#F4FAFC] p-3 text-xs space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#144B5E]">
+                          <Sparkles className="h-3.5 w-3.5" />
+                          AI nhận xét nút này
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setNodeReviewsById((prev) => {
+                              const next = { ...prev };
+                              delete next[selectedNode.id];
+                              return next;
+                            })
+                          }
+                          aria-label="Đóng nhận xét"
+                          className="rounded p-0.5 text-[#59747B] hover:bg-[#E1EEF2]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <p className="text-[#233E45]">{rv.summaryFeedback}</p>
+                      <p className="text-[11px] text-[#1F5E3B]">
+                        <strong>Điểm mạnh:</strong> {rv.strengths}
+                      </p>
+                      <p className="text-[11px] text-amber-800">
+                        <strong>Cần chỉnh:</strong> {rv.gapsToImprove}
+                      </p>
+                      {rv.suggestedNodeType !== selectedNode.type &&
+                        selectedNode.type !== 'proposition' &&
+                        !isCompleted && (
+                          <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-[#DCEBED] bg-white px-2 py-1.5 text-[11px]">
+                            <span>
+                              Gợi ý vai trò:{' '}
+                              <strong>{getGuidedRoleLabel(rv.suggestedNodeType)}</strong>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateSelectedNode({ type: rv.suggestedNodeType })
+                              }
+                              className="rounded bg-[#E8F4F7] px-2 py-0.5 font-semibold text-[#144B5E] hover:bg-[#D5EAF0]"
+                            >
+                              Đổi vai trò
+                            </button>
+                          </div>
+                        )}
+                      {rv.revisedSuggestion && (
+                        <div className="rounded-lg border border-[#B7D4DB] bg-white p-2 text-[11px] space-y-1.5">
+                          <div className="font-semibold text-[#1C5D73]">Gợi ý điều chỉnh:</div>
+                          <p className="leading-relaxed text-[#172B30]">{rv.revisedSuggestion}</p>
+                          {!isCompleted && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNodeUndoSnapshot({
+                                  nodeId: selectedNode.id,
+                                  reasoning: selectedNode.reasoning,
+                                });
+                                handleUpdateSelectedNode({ reasoning: rv.revisedSuggestion });
+                              }}
+                              className="rounded-md bg-[#2E7D96] px-2.5 py-1 font-semibold text-white hover:bg-[#23657B]"
+                            >
+                              Áp dụng điều chỉnh
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {probeError && <p className="text-xs text-rose-700">{probeError}</p>}
 
@@ -1411,11 +2289,8 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
                       <div>
                         <div className="flex items-center gap-1.5 text-xs font-semibold text-[#1C5D73]">
                           <Award className="h-3.5 w-3.5 text-[#2E6B4B]" />
-                          Kiểm chứng Giả định Luận điểm
+                          Kiểm tra giả định
                         </div>
-                        <p className="mt-0.5 text-[11px] text-[#59747B]">
-                          Trả lời câu hỏi bên dưới để chấm xem giả định của em có chính xác không.
-                        </p>
                       </div>
                       {(selectedNode.type === 'proposition' ||
                         selectedNode.type === 'thesis' ||
@@ -1443,12 +2318,12 @@ export const ArgumentMapCanvas: React.FC<ArgumentMapCanvasProps> = ({
                     >
                       <Sparkles className="h-3.5 w-3.5" />
                       {thesisQuestionsLoading
-                        ? 'Đang soi giả định & đặt câu hỏi...'
+                        ? 'Đang tạo câu hỏi...'
                         : trialAiExhausted
-                          ? 'Hết lượt AI dùng thử'
+                          ? 'Hết lượt AI'
                           : (selectedNode.assumptionChecks?.length || 0) > 0
-                            ? 'Đặt thêm câu hỏi kiểm chứng Luận điểm'
-                            : 'Đặt câu hỏi kiểm chứng Luận điểm này'}
+                            ? 'Thêm câu hỏi kiểm tra'
+                            : 'Tạo câu hỏi kiểm tra'}
                     </button>
 
                     {thesisQuestionsError && (

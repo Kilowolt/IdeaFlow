@@ -8,7 +8,7 @@ import {
   signInWithPopup,
   updateProfile,
 } from 'firebase/auth';
-import { ArrowRight, KeyRound, Mail, Shield, ShieldCheck, UserPlus } from 'lucide-react';
+import { ArrowRight, Mail, ShieldCheck, UserPlus } from 'lucide-react';
 import { auth } from '../firebase.ts';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -16,6 +16,7 @@ import {
   ensureUserProfile,
   setPendingRegistrationName,
 } from '../services/firestoreService.ts';
+import { reportAuthFailure } from '../services/securityService.ts';
 
 interface AuthGateProps {
   onAuthenticated: () => void;
@@ -99,11 +100,20 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
         onAuthenticated();
       }
     } catch (err: unknown) {
-      const code = (err as { code?: string })?.code || '';
-      setError(
-        (code ? mapAuthErrorToVietnamese(code) : '') ||
-          (err instanceof Error ? err.message : 'Lỗi đăng nhập.')
-      );
+      const code = (err as { code?: string })?.code || 'auth/unknown';
+      const report = await reportAuthFailure({
+        email: trimmedEmail,
+        errorCode: code,
+        provider: 'password',
+      });
+      if (report.rateLimited && report.error) {
+        setError(report.error);
+      } else {
+        setError(
+          (code ? mapAuthErrorToVietnamese(code) : '') ||
+            (err instanceof Error ? err.message : 'Lỗi đăng nhập.')
+        );
+      }
     } finally {
       clearPendingRegistrationName(trimmedEmail);
       setLoading(false);
@@ -120,7 +130,13 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
       await ensureUserProfile(cred.user);
       onAuthenticated();
     } catch (err: unknown) {
-      const code = (err as { code?: string })?.code || '';
+      const code = (err as { code?: string })?.code || 'auth/google-failed';
+      if (code !== 'auth/popup-closed-by-user') {
+        void reportAuthFailure({
+          errorCode: code,
+          provider: 'google',
+        });
+      }
       setError(mapAuthErrorToVietnamese(code));
     } finally {
       setLoading(false);
@@ -148,78 +164,68 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
   };
 
   return (
-    <div className="mx-auto flex min-h-[calc(100vh-72px)] max-w-[1160px] items-center px-6 py-10">
+    <div className="mx-auto flex min-h-[calc(100vh-72px)] max-w-[1040px] items-center px-6 py-10">
       <div className="grid w-full grid-cols-1 items-stretch gap-8 lg:grid-cols-12">
-        {/* Khối giới thiệu bên trái */}
-        <div className="flex flex-col justify-between rounded-2xl border border-[#A5CBD6] bg-white/90 p-8 shadow-[0_12px_36px_rgba(46,125,150,0.08)] lg:col-span-6">
+        {/* Khối giới thiệu gọn bên trái */}
+        <div className="flex flex-col justify-between rounded-2xl border border-[#A5CBD6] bg-white/90 p-8 shadow-[0_12px_36px_rgba(46,125,150,0.08)] lg:col-span-5">
           <div>
             <div className="text-xs font-semibold text-[#2E6B4B]">
-              Nền tảng Luyện Tư Duy Phản Biện & Nghị Luận Xã Hội
+              IdeaFlow · Nghị luận xã hội
             </div>
-            <h1 className="mt-2 font-display text-3xl font-bold leading-tight text-[#12262B] sm:text-4xl">
-              Rèn luyện lập luận độc lập cùng IdeaFlow
+            <h1 className="mt-2 font-display text-3xl font-bold leading-tight text-[#12262B] [text-wrap:balance]">
+              Viết nghị luận rõ ý, không bí từ
             </h1>
-            <p className="mt-4 text-[15px] leading-relaxed text-[#435D64]">
-              Mỗi học sinh có một không gian học tập cá nhân hóa trên Cloud Firestore: tự xây dựng bản đồ lập luận, đối thoại với câu hỏi gợi mở Socrates và lưu cột mốc tự sửa bài.
+            <p className="mt-3 text-sm leading-relaxed text-[#435D64]">
+              Từng bước hiểu đề, lập sơ đồ ý và tự viết bài cùng câu hỏi gợi mở.
             </p>
 
-            <div className="mt-6 space-y-3 border-t border-[#DCEBED] pt-6 text-sm text-[#243B41]">
-              <div className="flex items-start gap-3">
-                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#2E7D96]" />
-                <span>
-                  <strong>Phê duyệt Học sinh bởi Quản trị viên:</strong> Mọi tài khoản mới đăng nhập sẽ ở trạng thái <strong>Chờ phê duyệt</strong>. Quản trị viên kiểm tra và xác nhận tài khoản nào là học sinh thật thì tài khoản đó mới được mở khóa không gian học tập.
+            <ol className="mt-6 space-y-3 border-t border-[#DCEBED] pt-5 text-sm text-[#243B41]">
+              <li className="flex items-center gap-3">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#EAF4F6] font-mono text-xs font-bold text-[#1C5D73]">
+                  1
                 </span>
-              </div>
-              <div className="flex items-start gap-3">
-                <KeyRound className="mt-0.5 h-4 w-4 shrink-0 text-[#4A9369]" />
-                <span>
-                  Hệ thống tự động ghi nhận địa chỉ IP và thiết bị để Quản trị viên dễ dàng đối chiếu khi phê duyệt học sinh và chặn tài khoản giả mạo.
+                <span>Hiểu đề &amp; chọn quan điểm</span>
+              </li>
+              <li className="flex items-center gap-3">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#EAF5EE] font-mono text-xs font-bold text-[#2E6B4B]">
+                  2
                 </span>
-              </div>
-            </div>
-
-            <div className="mt-5 rounded-xl border border-[#8FC1CF] bg-[#EDF6F8] p-4 text-xs leading-relaxed text-[#1C4554]">
-              <div className="flex items-center gap-1.5 font-semibold text-[#1C5D73]">
-                <Shield className="h-3.5 w-3.5" />
-                <span>Tài khoản Quản trị viên (Admin) phê duyệt học sinh</span>
-              </div>
-              <p className="mt-1.5">
-                Tài khoản Quản trị viên chính là{' '}
-                <strong className="font-mono text-[#12262B]">{BOOTSTRAPPED_ADMIN_EMAIL}</strong>.
-                Hãy đăng nhập bằng Google với email này để vào thẳng mục{' '}
-                <strong>Quản Trị Tài Khoản</strong>, phê duyệt học sinh hoặc cấp quyền Quản trị cho giáo viên khác.
-              </p>
-            </div>
+                <span>Lập sơ đồ luận điểm, dẫn chứng</span>
+              </li>
+              <li className="flex items-center gap-3">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#EAF4F6] font-mono text-xs font-bold text-[#1C5D73]">
+                  3
+                </span>
+                <span>Tự viết bài &amp; nhận phản hồi</span>
+              </li>
+            </ol>
           </div>
 
-          <div className="mt-8 border-t border-[#DCEBED] pt-4 text-xs text-[#59747B]">
-            Giáo dục · Công nghệ Bản đồ Tư duy · Nghiên cứu Thực nghiệm Sư phạm
+          <div className="mt-8 flex items-center gap-2 border-t border-[#DCEBED] pt-4 text-xs text-[#59747B]">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#2E7D96]" />
+            <span>Tài khoản mới cần giáo viên duyệt · Admin: {BOOTSTRAPPED_ADMIN_EMAIL}</span>
           </div>
         </div>
 
         {/* Khối đăng nhập / đăng ký bên phải */}
-        <div className="overflow-hidden rounded-2xl border border-[#9CC7D4] bg-white shadow-[0_12px_36px_rgba(46,125,150,0.1)] lg:col-span-6">
+        <div className="overflow-hidden rounded-2xl border border-[#9CC7D4] bg-white shadow-[0_12px_36px_rgba(46,125,150,0.1)] lg:col-span-7">
           <div className="h-1.5 w-full bg-gradient-to-r from-[#2E7D96] via-[#5DA4BA] to-[#4A9369]" />
           <div className="p-8">
             <div className="mb-5">
-              <div className="text-xs font-semibold text-[#2E6B4B]">Đăng nhập nhanh (Khuyên dùng)</div>
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
                 disabled={loading}
-                className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#2E7D96] to-[#4A9369] px-4 py-3 text-sm font-semibold text-white shadow-xs transition-all hover:brightness-105 disabled:opacity-60"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-[#2E7D96] to-[#4A9369] px-4 py-3 text-sm font-semibold text-white shadow-xs transition-all hover:brightness-105 disabled:opacity-60"
               >
-                <span>Đăng nhập bằng Google (Quản trị viên & Học sinh)</span>
+                <span>Đăng nhập bằng Google</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
-              <p className="mt-2 text-[11px] leading-relaxed text-[#59747B]">
-                Dùng tài khoản <span className="font-mono font-semibold text-[#1C5D73]">{BOOTSTRAPPED_ADMIN_EMAIL}</span> để vào quyền Quản trị viên, hoặc dùng tài khoản Google của học sinh để gửi yêu cầu phê duyệt.
-              </p>
             </div>
 
             <div className="my-5 flex items-center gap-3 text-xs text-[#7E989F]">
               <div className="h-px flex-1 bg-[#DCEBED]" />
-              <span>hoặc đăng nhập bằng Email / Mật khẩu</span>
+              <span>hoặc dùng Email</span>
               <div className="h-px flex-1 bg-[#DCEBED]" />
             </div>
 
@@ -237,7 +243,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
                     : 'text-[#3C5860] hover:text-[#172B30]'
                 }`}
               >
-                Đăng nhập Email
+                Đăng nhập
               </button>
               <button
                 type="button"
@@ -252,7 +258,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
                     : 'text-[#3C5860] hover:text-[#172B30]'
                 }`}
               >
-                Đăng ký Học sinh Mới
+                Đăng ký mới
               </button>
             </div>
 
@@ -260,7 +266,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
               {mode === 'register' && (
                 <div>
                   <label htmlFor="auth-name" className="block text-xs font-semibold text-[#1C5D73]">
-                    Họ và tên Học sinh
+                    Họ và tên
                   </label>
                   <input
                     id="auth-name"

@@ -89,11 +89,9 @@ export const StudentClassGroupBar: React.FC<StudentClassGroupBarProps> = ({
             <h2 className="font-display font-semibold text-[#12262B]">
               Nhóm Lớp ({joinedClasses.length})
             </h2>
-            <span className="text-[#4B646B]">
-              {joinedClasses.length === 0
-                ? 'Nhập mã lớp của Giáo viên để nộp bài'
-                : 'Chỉ dùng để nộp bài cho đúng Giáo viên'}
-            </span>
+            {joinedClasses.length === 0 && (
+              <span className="text-[#4B646B]">Nhập mã lớp để nộp bài</span>
+            )}
           </div>
         </div>
 

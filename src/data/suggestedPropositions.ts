@@ -2,6 +2,19 @@ import type { SuggestedTopicItem } from '../types.ts';
 
 export const BUILTIN_LUAN_DE_SUGGESTIONS: SuggestedTopicItem[] = [
   {
+    id: 'builtin-ld-0',
+    title: 'Cần trao cơ hội cho người trẻ trong thời đại hội nhập ngày nay',
+    category: 'Người trẻ & Hội nhập',
+    prompt:
+      'Cần trao cơ hội cho người trẻ trong thời đại hội nhập ngày nay. Em hãy trình bày suy nghĩ của mình về ý nghĩa, rào cản, giới hạn và nguyên tắc trao cơ hội phát triển cho người trẻ trong bối cảnh hiện nay.',
+    whyInteresting:
+      'Chủ đề thiết thực, có sẵn bộ 3 câu trắc nghiệm định hướng, bảng nhánh gợi mở và 10 câu hỏi dẫn dắt chuyên sâu.',
+    starterAngles: [
+      'Cơ hội phát triển khác với sự ưu ái dành riêng cho người trẻ ở điểm nào?',
+      'Khi nào giao quyền quyết định cho người trẻ dễ trở thành bỏ mặc thay vì trao cơ hội?',
+    ],
+  },
+  {
     id: 'builtin-ld-1',
     title: 'Học tập bằng trí tuệ nhân tạo: Công cụ khai phóng hay nguy cơ làm mai một tư duy độc lập?',
     category: 'Giáo dục & Công nghệ',

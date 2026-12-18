@@ -228,7 +228,11 @@
         },
         "guidedMap": {
           "type": "object",
-          "description": "Optional guided question mindmap stages leading from the Luận đề through sub-questions and big questions to the conclusion."
+          "description": "Optional guided question mindmap (schemaVersion 2, up to 10 stages) organized into 3 sections (Hiểu vấn đề, Bàn luận vấn đề, Mở rộng vấn đề) with 8 major questions and sub-questions grounded in the Luận đề."
+        },
+        "practiceSession": {
+          "type": "object",
+          "description": "Optional 6-stage adaptive IdeaFlow Practice session covering problem identification, orientation quiz, thinking branches, adaptive multi-format questions, 6-dimension analysis, 4-level adaptive support, and saved ideas with authorship attribution and version history."
         },
         "draftText": {
           "type": "string",
@@ -591,6 +595,232 @@
         }
       },
       "required": ["classId", "className", "teacherId", "teacherName", "studentUid", "studentName", "joinedAt"]
+    },
+    "KnowledgeCard": {
+      "title": "KnowledgeCard",
+      "description": "Canonical argumentative writing knowledge card tagged with a mandatory skillCode (KN-XX) and explicit teacher/admin approval status. Strictly immutable to AI.",
+      "type": "object",
+      "properties": {
+        "skillCode": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 6,
+          "pattern": "^KN-[0-9]{2,3}$",
+          "description": "Mandatory standardized skill code (e.g., KN-01)."
+        },
+        "branch": {
+          "type": "string",
+          "enum": ["khai_niem", "dang_bai", "cau_truc", "yeu_cau", "thao_tac", "bo_tro"],
+          "description": "One of the six KnowledgeMap branches."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140,
+          "description": "Knowledge card title."
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 300,
+          "description": "Concise card summary."
+        },
+        "coreRule": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1500,
+          "description": "Canonical knowledge rule curated and approved by educators."
+        },
+        "example": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 1000,
+          "description": "Illustrative example."
+        },
+        "commonMistake": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 800,
+          "description": "Common student pitfall to avoid."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["approved", "draft"],
+          "description": "Approval workflow state; students can only read 'approved' cards."
+        },
+        "approvedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of approving educator or admin."
+        },
+        "approvedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of approving educator or admin."
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of approval."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of educator or admin who created the card."
+        },
+        "createdByName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Display name of card author."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "skillCode",
+        "branch",
+        "title",
+        "summary",
+        "coreRule",
+        "status",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SecurityEvent": {
+      "title": "SecurityEvent",
+      "description": "Server-generated immutable security audit log entry recording authentication anomalies, velocity alerts, risk classifications, and admin actions. Never stores passwords or OAuth tokens.",
+      "type": "object",
+      "properties": {
+        "timestamp": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the security event."
+        },
+        "eventType": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "description": "Specific security event identifier."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "auth_success",
+            "auth_failure",
+            "velocity_alert",
+            "cross_account_alert",
+            "step_up_challenge",
+            "rate_limit",
+            "unauthorized_access",
+            "admin_action"
+          ],
+          "description": "High-level security event category for dashboard filtering."
+        },
+        "riskScore": {
+          "type": "number",
+          "description": "Calculated risk score (0-100)."
+        },
+        "riskLevel": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "critical"],
+          "description": "Risk classification derived from riskScore."
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Optional Firebase Auth UID if authenticated."
+        },
+        "accountHint": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Masked account hint (never raw credentials)."
+        },
+        "ip": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Observed client IP address."
+        },
+        "deviceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Hashed device identifier."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": ["allowed", "challenged", "throttled", "denied", "recorded"],
+          "description": "Enforcement action taken by backend."
+        }
+      },
+      "required": ["timestamp", "eventType", "category", "riskScore", "riskLevel", "outcome"]
+    },
+    "SecurityRiskProfile": {
+      "title": "SecurityRiskProfile",
+      "description": "Server-computed user risk profile and step-up verification status. Strictly immutable to client SDK writes so users cannot alter their own risk scores.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID."
+        },
+        "riskScore": {
+          "type": "number",
+          "description": "Current server-evaluated risk score (0-100)."
+        },
+        "riskLevel": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "critical"],
+          "description": "Current risk classification."
+        },
+        "requiresAdditionalVerification": {
+          "type": "boolean",
+          "description": "Whether step-up verification is currently required."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest risk evaluation."
+        }
+      },
+      "required": ["uid", "riskScore", "riskLevel", "requiresAdditionalVerification", "updatedAt"]
+    },
+    "SecurityCounter": {
+      "title": "SecurityCounter",
+      "description": "Internal server-only atomic sliding-window velocity and rate-limit counter document. Zero client SDK access.",
+      "type": "object",
+      "properties": {
+        "attempts": {
+          "type": "number",
+          "description": "Atomically incremented request/auth attempt counter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest atomic increment."
+        }
+      },
+      "required": ["attempts", "updatedAt"]
     }
   },
   "firestore": {
@@ -601,6 +831,10 @@
     "/teachers/{teacherId}": {
       "schema": { "$ref": "#/entities/TeacherRole" },
       "description": "Teacher privilege documents managed strictly by administrators; grants access to submitted essays review and research lab."
+    },
+    "/adminStudentModes/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Marker documents written when an admin account is restricted to student-mode permissions (hiding Phản hồi Học sinh without requiring get() in list rules)."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
@@ -624,7 +858,23 @@
     },
     "/securityTelemetry/{userId}": {
       "schema": { "$ref": "#/entities/SecurityTelemetry" },
-      "description": "Per-user IP and device tracking telemetry readable by owner or admin for anti-loophole review."
+      "description": "Per-user IP and device tracking telemetry readable by owner or admin; strictly server-only writes to prevent self-tampering."
+    },
+    "/securityEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/SecurityEvent" },
+      "description": "Immutable security event audit logs readable strictly by authorized administrators; zero client SDK writes."
+    },
+    "/securityRiskProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/SecurityRiskProfile" },
+      "description": "Server-computed risk scores and step-up verification status; strictly denied to client SDK writes."
+    },
+    "/securityCounters/{counterId}": {
+      "schema": { "$ref": "#/entities/SecurityCounter" },
+      "description": "Internal atomic rate-limit and velocity counters used exclusively by backend / Cloud Functions; zero client SDK access."
+    },
+    "/knowledgeCards/{cardId}": {
+      "schema": { "$ref": "#/entities/KnowledgeCard" },
+      "description": "Canonical KnowledgeMap cards tagged with skill codes; students read only approved cards, teachers and admins manage content."
     }
   }
 }

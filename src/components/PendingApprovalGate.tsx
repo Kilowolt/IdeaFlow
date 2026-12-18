@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import type { User } from 'firebase/auth';
 import { sendEmailVerification } from 'firebase/auth';
 import { Ban, Clock, LogOut, MailCheck, RefreshCw, ShieldAlert } from 'lucide-react';
-import { BOOTSTRAPPED_ADMIN_EMAIL } from '../services/firestoreService.ts';
 import type { UserProfile } from '../types.ts';
 
 interface PendingApprovalGateProps {
@@ -104,57 +103,52 @@ export const PendingApprovalGate: React.FC<PendingApprovalGateProps> = ({
                 {profile?.displayName || firebaseUser.displayName || 'Tài khoản IdeaFlow'} ·{' '}
                 {firebaseUser.email}
               </div>
-              <h1 className="mt-1 font-display text-2xl font-bold text-[#12262B]">
+              <h1 className="mt-1 font-display text-xl font-bold text-[#12262B]">
                 {isSecurityBlocked
-                  ? 'Truy cập tạm thời bị chặn bởi Hệ thống Bảo mật'
+                  ? 'Thiết bị đang tạm hạn chế'
                   : isRejected
-                    ? 'Tài khoản chưa được phê duyệt truy cập'
+                    ? 'Tài khoản chưa được duyệt'
                     : needsEmailVerification
-                      ? 'Xác minh Email để gửi yêu cầu phê duyệt tài khoản'
-                      : 'Đang chờ Quản trị viên phê duyệt tài khoản'}
+                      ? 'Hãy xác minh Email'
+                      : 'Đang chờ duyệt tài khoản'}
               </h1>
-              <p className="mt-2 text-sm leading-relaxed text-[#435D64]">
+              <p className="mt-1.5 text-sm leading-relaxed text-[#435D64]">
                 {isSecurityBlocked
                   ? securityBlockMessage
                   : isRejected
-                    ? profile?.rejectionReason ||
-                      'Quản trị viên tạm thời chưa phê duyệt hoặc đã thu hồi quyền truy cập của tài khoản này.'
+                    ? profile?.rejectionReason || 'Liên hệ giáo viên để được hỗ trợ mở lại tài khoản.'
                     : needsEmailVerification
-                      ? 'Vui lòng nhấp vào liên kết xác minh trong email của bạn, sau đó chờ Quản trị viên phân quyền Học sinh hoặc Giáo viên.'
-                      : `Tài khoản của bạn đã đăng ký thành công và đang nằm trong danh sách chờ duyệt của Quản trị viên (${BOOTSTRAPPED_ADMIN_EMAIL}). Ngay khi Quản trị viên phê duyệt vai trò Học sinh hoặc Giáo viên, không gian làm việc tương ứng sẽ tự động mở khóa.`}
+                      ? 'Mở hộp thư và nhấn vào liên kết xác minh để tiếp tục.'
+                      : 'Tài khoản đã đăng ký. Màn hình sẽ tự mở ngay khi giáo viên xác nhận.'}
               </p>
             </div>
           </div>
 
           {!isSecurityBlocked && !isRejected && (
-            <div className="mt-6 space-y-3 rounded-xl border border-[#DCEBED] bg-[#F7FBFA] p-5">
+            <div className="mt-5 space-y-2.5 rounded-xl border border-[#DCEBED] bg-[#F7FBFA] p-4">
               <div className="flex items-center justify-between text-sm">
-                <span className="font-medium text-[#172B30]">1. Xác minh địa chỉ Email</span>
+                <span className="font-medium text-[#172B30]">1. Xác minh Email</span>
                 <span
                   className={`font-semibold ${
                     needsEmailVerification ? 'text-[#9A6324]' : 'text-[#2E6B4B]'
                   }`}
                 >
-                  {needsEmailVerification ? 'Chưa xác minh' : 'Đã xác minh'}
+                  {needsEmailVerification ? 'Chưa xong' : 'Đã xong'}
                 </span>
               </div>
 
-              <div className="flex items-center justify-between border-t border-[#DCEBED] pt-3 text-sm">
-                <span className="font-medium text-[#172B30]">
-                  2. Phê duyệt vai trò (Học sinh / Giáo viên) bởi Quản trị viên
-                </span>
+              <div className="flex items-center justify-between border-t border-[#DCEBED] pt-2.5 text-sm">
+                <span className="font-medium text-[#172B30]">2. Duyệt tài khoản</span>
                 <span className="font-semibold text-[#9A6324]">
-                  {profile?.approvalStatus === 'approved'
-                    ? 'Đã phê duyệt'
-                    : 'Đang chờ Quản trị viên duyệt'}
+                  {profile?.approvalStatus === 'approved' ? 'Đã duyệt' : 'Đang chờ'}
                 </span>
               </div>
             </div>
           )}
 
           {!isSecurityBlocked && !isRejected && needsEmailVerification && (
-            <div className="mt-4 rounded-xl border border-[#D9B67D] bg-[#FCF9F2] p-4 text-xs leading-relaxed text-[#6E471B]">
-              Hệ thống đã gửi một liên kết xác minh tới <strong>{firebaseUser.email}</strong>. Sau khi nhấp vào liên kết trong hộp thư, hãy nhấn nút &ldquo;Kiểm tra lại trạng thái&rdquo; bên dưới.
+            <div className="mt-4 rounded-xl border border-[#D9B67D] bg-[#FCF9F2] px-4 py-3 text-xs text-[#6E471B]">
+              Đã gửi liên kết tới <strong>{firebaseUser.email}</strong>. Xác minh xong, nhấn &ldquo;Kiểm tra lại&rdquo;.
             </div>
           )}
 
