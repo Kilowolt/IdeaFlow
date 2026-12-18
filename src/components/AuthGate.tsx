@@ -169,10 +169,23 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
         {/* Khối giới thiệu gọn bên trái */}
         <div className="flex flex-col justify-between rounded-2xl border border-[#A5CBD6] bg-white/90 p-8 shadow-[0_12px_36px_rgba(46,125,150,0.08)] lg:col-span-5">
           <div>
-            <div className="text-xs font-semibold text-[#2E6B4B]">
-              IdeaFlow · Nghị luận xã hội
+            <div className="flex items-center gap-3">
+              <img
+                src="/src/assets/images/ideaflow_logo_synced_1797572157148.jpg"
+                alt="Logo IdeaFlow"
+                referrerPolicy="no-referrer"
+                className="h-14 w-14 shrink-0 rounded-2xl object-contain mix-blend-multiply"
+              />
+              <div>
+                <div className="font-display text-lg font-bold leading-tight text-[#144B5E]">
+                  IdeaFlow
+                </div>
+                <div className="text-xs font-semibold text-[#2E6B4B]">
+                  Nghị luận xã hội · Tư duy phản biện
+                </div>
+              </div>
             </div>
-            <h1 className="mt-2 font-display text-3xl font-bold leading-tight text-[#12262B] [text-wrap:balance]">
+            <h1 className="mt-4 font-display text-3xl font-bold leading-tight text-[#12262B] [text-wrap:balance]">
               Viết nghị luận rõ ý, không bí từ
             </h1>
             <p className="mt-3 text-sm leading-relaxed text-[#435D64]">

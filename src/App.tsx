@@ -2384,44 +2384,12 @@ export default function App() {
               className="inline-flex items-center gap-2.5 rounded-lg px-2 py-1 transition-opacity hover:opacity-90 whitespace-nowrap shrink-0"
               aria-label="IdeaFlow"
             >
-              <svg
-                viewBox="0 0 32 32"
-                className="h-7 w-7 shrink-0"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                aria-hidden="true"
-              >
-                <defs>
-                  <linearGradient
-                    id="ideaflowLogoGrad"
-                    x1="2"
-                    y1="2"
-                    x2="30"
-                    y2="30"
-                    gradientUnits="userSpaceOnUse"
-                  >
-                    <stop offset="0%" stopColor="#216D85" />
-                    <stop offset="100%" stopColor="#3B8258" />
-                  </linearGradient>
-                </defs>
-                <rect x="2" y="2" width="28" height="28" rx="8" fill="url(#ideaflowLogoGrad)" />
-                <path
-                  d="M9.5 21.5C9.5 16.5 13 15.5 16 15.5C19 15.5 22.5 14.5 22.5 10.5"
-                  stroke="white"
-                  strokeWidth="2.3"
-                  strokeLinecap="round"
-                />
-                <path
-                  d="M16 15.5C16 19 18.5 21.5 22.5 21.5"
-                  stroke="white"
-                  strokeOpacity="0.82"
-                  strokeWidth="2.1"
-                  strokeLinecap="round"
-                />
-                <circle cx="9.5" cy="21.5" r="2.4" fill="white" />
-                <circle cx="22.5" cy="10.5" r="2.4" fill="white" />
-                <circle cx="22.5" cy="21.5" r="2.1" fill="#D5F2E1" />
-              </svg>
+              <img
+                src="/src/assets/images/ideaflow_logo_synced_1797572157148.jpg"
+                alt="Logo IdeaFlow"
+                referrerPolicy="no-referrer"
+                className="h-9 w-9 shrink-0 rounded-xl object-contain mix-blend-multiply"
+              />
               <span className="bg-gradient-to-r from-[#216D85] to-[#3B8258] bg-clip-text font-display text-xl font-bold tracking-tight text-transparent">
                 IdeaFlow
               </span>
@@ -2572,9 +2540,17 @@ export default function App() {
             >
               <div>
                 <div className="flex h-14 items-center justify-between border-b border-[#D3E5EA] px-4">
-                  <span className="font-display text-base font-bold text-[#144B5E]">
-                    Các mục làm việc
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <img
+                      src="/src/assets/images/ideaflow_logo_synced_1797572157148.jpg"
+                      alt="Logo IdeaFlow"
+                      referrerPolicy="no-referrer"
+                      className="h-7 w-7 shrink-0 rounded-lg object-contain mix-blend-multiply"
+                    />
+                    <span className="font-display text-base font-bold text-[#144B5E]">
+                      IdeaFlow
+                    </span>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setMobileSidebarOpen(false)}
@@ -2646,8 +2622,14 @@ export default function App() {
 
         <main className="min-w-0 flex-1">
         {isBooting ? (
-          <div className="mx-auto max-w-[1400px] px-6 py-20 text-center text-sm text-[#4B646B]">
-            Đang kiểm tra phiên đăng nhập IdeaFlow...
+          <div className="mx-auto flex max-w-[1400px] flex-col items-center justify-center gap-3 px-6 py-20 text-center text-sm text-[#4B646B]">
+            <img
+              src="/src/assets/images/ideaflow_logo_synced_1797572157148.jpg"
+              alt="Logo IdeaFlow"
+              referrerPolicy="no-referrer"
+              className="h-16 w-16 rounded-2xl object-contain mix-blend-multiply"
+            />
+            <span>Đang kiểm tra phiên đăng nhập IdeaFlow...</span>
           </div>
         ) : !firebaseUser ? (
           <AuthGate
